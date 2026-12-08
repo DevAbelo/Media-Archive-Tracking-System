@@ -1,0 +1,262 @@
+import { useState } from "react";
+import { useAuth } from "../context/AuthContext";
+import { api, errorMessage } from "../services/api";
+import { PageHead, Field, Message, useLoad, LoadState } from "../components/UI";
+export function Labels() {
+  return (
+    <>
+      <PageHead
+        title="Tags & event types"
+        description="A shared vocabulary makes projects easier to find."
+      />
+      <div className="detail-grid">
+        <LabelList endpoint="tags" title="Tags" />
+        <LabelList endpoint="event-types" title="Event types" />
+      </div>
+    </>
+  );
+}
+function LabelList({ endpoint, title }) {
+  const { user } = useAuth(),
+    [version, setVersion] = useState(0),
+    [name, setName] = useState(""),
+    [editId, setEditId] = useState(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const state = useLoad("/" + endpoint, version);
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api[editId ? "put" : "post"](
+        "/" + endpoint + (editId ? "/" + editId : ""),
+        { name },
+      );
+      setName("");
+      setEditId(null);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(t) {
+    if (!window.confirm(`Delete ${t.name}? Labels in use cannot be deleted.`))
+      return;
+    try {
+      await api.delete("/" + endpoint + "/" + t.id);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  return (
+    <section className="panel">
+      <h2 className="mb-5">{title}</h2>
+      {error && <Message error>{error}</Message>}
+      {user.role === "admin" && (
+        <form onSubmit={save} className="flex gap-2 mb-5">
+          <input
+            aria-label={title + " name"}
+            required
+            maxLength={80}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={"New " + title.toLowerCase()}
+          />
+          <button className="button" disabled={busy}>
+            {editId ? "Save" : "Add"}
+          </button>
+          {editId && (
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => {
+                setEditId(null);
+                setName("");
+              }}
+            >
+              Cancel
+            </button>
+          )}
+        </form>
+      )}
+      <LoadState state={state} />
+      {state.data?.map((t) => (
+        <div className="list-row" key={t.id}>
+          <span>{t.name}</span>
+          {user.role === "admin" && (
+            <div className="flex gap-3">
+              <button
+                className="text-button"
+                onClick={() => {
+                  setEditId(t.id);
+                  setName(t.name);
+                }}
+              >
+                Edit
+              </button>
+              <button className="text-button danger" onClick={() => remove(t)}>
+                Delete
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+export function Users() {
+  const [version, setVersion] = useState(0),
+    [form, setForm] = useState(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const state = useLoad("/users", version);
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api[form.id ? "put" : "post"](
+        "/users" + (form.id ? "/" + form.id : ""),
+        { ...form, password: form.password || undefined },
+      );
+      setForm(null);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <PageHead
+        title="Your team"
+        description="Give each employee their own account and appropriate access."
+        action={
+          <button
+            className="button"
+            onClick={() =>
+              setForm({
+                name: "",
+                email: "",
+                role: "editor",
+                is_active: true,
+                password: "",
+              })
+            }
+          >
+            Add user
+          </button>
+        }
+      />
+      {error && <Message error>{error}</Message>}
+      {form && (
+        <form className="panel stack mb-6" onSubmit={save}>
+          <h2>{form.id ? "Edit user" : "Create user"}</h2>
+          <div className="form-grid">
+            {[
+              ["name", "Name", "text"],
+              ["email", "Email", "email"],
+              [
+                "password",
+                form.id
+                  ? "New password (leave blank to keep)"
+                  : "Password (12+ characters)",
+                "password",
+              ],
+            ].map(([key, label, type]) => (
+              <Field label={label} key={key}>
+                <input
+                  type={type}
+                  required={key !== "password" || !form.id}
+                  minLength={key === "password" ? 12 : undefined}
+                  autoComplete={key === "password" ? "new-password" : "off"}
+                  value={form[key]}
+                  onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                />
+              </Field>
+            ))}
+            <Field label="Role">
+              <select
+                value={form.role}
+                onChange={(e) => setForm({ ...form, role: e.target.value })}
+              >
+                {["editor", "cinematographer", "admin"].map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.is_active}
+              onChange={(e) =>
+                setForm({ ...form, is_active: e.target.checked })
+              }
+            />
+            Account is active
+          </label>
+          <p className="muted text-sm">
+            Deactivate users to preserve their project history. Password resets
+            revoke existing sessions.
+          </p>
+          <div className="flex gap-3">
+            <button className="button" disabled={busy}>
+              {busy ? "Saving…" : "Save user"}
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => setForm(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      <LoadState state={state} />
+      <div className="panel table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {state.data?.map((u) => (
+              <tr key={u.id}>
+                <td>{u.name}</td>
+                <td>{u.email}</td>
+                <td>{u.role}</td>
+                <td>
+                  <span className="badge neutral">
+                    {u.is_active ? "Active" : "Inactive"}
+                  </span>
+                </td>
+                <td>
+                  <button
+                    className="text-button"
+                    onClick={() =>
+                      setForm({ ...u, is_active: !!u.is_active, password: "" })
+                    }
+                  >
+                    Edit
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

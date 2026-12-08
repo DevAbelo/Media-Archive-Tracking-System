@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+!.env.example
+client/dist/
+server/uploads/thumbnails/*
+!server/uploads/thumbnails/.gitkeep
+*.log
+.DS_Store
