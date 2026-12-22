@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BUZE FILMS Media Archive — Software Requirements Specification</title>
+<link rel="stylesheet" href="doc.css">
+</head>
+<body>
+
+<section class="cover">
+  <img src="../../client/public/brand/buze-films-logo-dark-bg.png" alt="BUZE FILMS">
+  <div class="kicker">Software Requirements Specification</div>
+  <h1>BUZE FILMS<br>Media Archive Tracking System</h1>
+  <p class="lede">What the system must do, for whom, and how well — the agreed basis for design, testing and going live.</p>
+  <dl>
+    <dt>Version</dt><dd>1.0 — draft for approval</dd>
+    <dt>Date</dt><dd>22 December 2026 (Tahsas 13, 2019 E.C.)</dd>
+    <dt>Status</dt><dd>Describes the system as built in commit 8b7795c, plus agreed next steps. Items marked <em>Assumption</em> need confirmation (section 9).</dd>
+    <dt>Repository</dt><dd>github.com/DevAbelo/Media-Archive-Tracking-System</dd>
+  </dl>
+</section>
+
+<h2>Contents</h2>
+<ol class="toc">
+  <li>Introduction</li>
+  <li>Overall description</li>
+  <li>Users and roles</li>
+  <li>Functional requirements</li>
+  <li>Data requirements</li>
+  <li>External interfaces</li>
+  <li>Non-functional requirements</li>
+  <li>Deployment and operations</li>
+  <li>Assumptions and open questions</li>
+  <li>Acceptance criteria</li>
+  <li>Approval</li>
+</ol>
+
+<h2><span class="num">1</span>Introduction</h2>
+<h3>1.1 Purpose</h3>
+<p>BUZE FILMS stores its photo, video and editing work on many physical hard drives (HDD) and solid-state drives (SSD). Finding where a given client's footage lives — and whether a backup copy exists — currently depends on memory and paper notes. This document specifies a web application that keeps a searchable catalog of <strong>which project is on which drive, in which folder</strong>, including its backup copy.</p>
+<p>It is written for the BUZE FILMS owner and staff who will approve it, and for the developer(s) who build, test and deploy the system.</p>
+
+<h3>1.2 Scope</h3>
+<p><strong>In scope:</strong> staff accounts and roles; a drive (storage device) inventory; project records with one primary and an optional backup location; tags and event types; search and filters; small reference thumbnails; a dashboard; BUZE FILMS branding; Gregorian or Ethiopian calendar display; online deployment.</p>
+<p><strong>Out of scope:</strong> storing the media files themselves (footage stays on the drives); copying or verifying media between drives; client-facing portals; invoicing; public sign-up; email password recovery; multi-factor login (all may be future versions).</p>
+
+<h3>1.3 Definitions</h3>
+<table>
+  <tr><th style="width:30mm">Term</th><th>Meaning</th></tr>
+  <tr><td>Project</td><td>One event or collection of work (e.g. “Abel &amp; Hana Wedding”) that is archived on one or more drives.</td></tr>
+  <tr><td>Drive / device</td><td>A physical HDD or SSD with a stable label written on it (e.g. <code>HDD-08</code>).</td></tr>
+  <tr><td>Location</td><td>A project's folder on one drive. <em>Primary</em> = the main copy; <em>backup</em> = the second copy on a different drive.</td></tr>
+  <tr><td>Thumbnail</td><td>A small reference image for recognising a project. Not the media itself.</td></tr>
+  <tr><td>E.C. / G.C.</td><td>Ethiopian Calendar / Gregorian Calendar.</td></tr>
+  <tr><td>Must / Should / Could</td><td>Priority: required for go-live / important but can follow shortly / desirable later.</td></tr>
+</table>
+
+<h3>1.4 References</h3>
+<ul>
+  <li><code>docs/ARCHITECTURE.md</code>, <code>docs/API.md</code>, <code>docs/TESTING.md</code> in the repository.</li>
+  <li>BUZE FILMS brand reference (palette, Playfair Display + Inter, official logo) supplied 22 Dec 2026.</li>
+  <li>Companion document: <em>Go-Live &amp; Hosting Plan</em> (docs/Go-Live-and-Hosting-Plan.pdf).</li>
+</ul>
+
+<h2><span class="num">2</span>Overall description</h2>
+<h3>2.1 Product perspective</h3>
+<p>A self-contained web application with three parts:</p>
+<ul>
+  <li><strong>Web app</strong> (React) — what staff use in a browser on computers and phones.</li>
+  <li><strong>API</strong> (Node.js / Express) — checks permissions, validates input and talks to the database.</li>
+  <li><strong>Database</strong> (MySQL) — stores all catalog records; plus a <strong>thumbnail store</strong> for the small images.</li>
+</ul>
+<p>The drives themselves are never connected to the system; staff type the drive label and folder path.</p>
+
+<h3>2.2 Operating environment</h3>
+<ul>
+  <li>Browsers: current Chrome, Edge, Firefox and Safari, desktop and mobile.</li>
+  <li>Server: Node.js 22 LTS or newer; MySQL 8.0 or newer (MySQL 5.7 is used only for local development).</li>
+  <li>Time zone context: Africa/Addis_Ababa (UTC+3, no daylight saving).</li>
+</ul>
+
+<h3>2.3 Constraints</h3>
+<ul>
+  <li>Low running cost: the hosting budget is small (see the Go-Live plan).</li>
+  <li>Internet access in Ethiopia can be slow or interrupted; pages must stay light.</li>
+  <li>Dates are stored in Gregorian form so records remain correct whatever calendar a user prefers.</li>
+  <li>No secrets (passwords, keys) in the source code repository.</li>
+</ul>
+
+<h2><span class="num">3</span>Users and roles</h2>
+<table>
+  <tr><th style="width:30mm">Role</th><th>Who</th><th>Can do</th></tr>
+  <tr><td><strong>Admin</strong></td><td>Owner / archive manager</td><td>Everything: manage staff accounts, drives, tags, event types; edit or delete any project.</td></tr>
+  <tr><td><strong>Cinematographer</strong></td><td>Camera staff</td><td>Search and view all projects; create projects; edit their own projects and thumbnails.</td></tr>
+  <tr><td><strong>Editor</strong></td><td>Post-production staff</td><td>Same as cinematographer.</td></tr>
+</table>
+<div class="callout neutral"><strong>Assumption A2</strong>Cinematographer and editor currently have identical permissions; the role only records the person's job. Confirm, or list what should differ.</div>
+
+<h2><span class="num">4</span>Functional requirements</h2>
+<p class="muted">Each requirement has an ID for testing and change tracking. Status: <strong>Done</strong> = implemented and tested; <strong>Planned</strong> = not yet built.</p>
+
+<h3>4.1 Sign-in and sessions</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-AU-1</td><td>Staff sign in with email and password. There is no public sign-up; an admin creates every account.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-AU-2</td><td>After 20 failed attempts in 15 minutes from one address, further sign-in attempts are refused for the rest of that window.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-AU-3</td><td>A session lasts at most 8 hours. Sign-out ends it immediately on the server.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-AU-4</td><td>Deactivating a user or resetting their password ends all their sessions immediately.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-AU-5</td><td>Refreshing the page or opening a new tab keeps the user signed in (secure HttpOnly cookie session). <span class="muted">Today a refresh signs the user out.</span></td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-AU-6</td><td>A user can change their own password.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
+</table>
+
+<h3>4.2 Staff management (admin)</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-US-1</td><td>Admin creates users with name, email, role and an initial password of at least 12 characters.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-US-2</td><td>Admin edits a user's details, resets their password, or deactivates them. Users are never deleted, so authorship history is kept.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-US-3</td><td>An admin cannot demote or deactivate their own account (prevents locking everyone out).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+</table>
+
+<h3>4.3 Drive inventory</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-DV-1</td><td>Admin registers a drive: unique label, type (HDD/SSD), capacity, used space, status (active / inactive / maintenance), serial number, notes.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DV-2</td><td>Used space can never exceed capacity; free space is calculated, not typed. Sizes use decimal units (1 TB = 1,000 GB).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DV-3</td><td>Everyone can list drives with their project counts and open a drive to see every project on it.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DV-4</td><td>A drive that holds any project cannot be deleted (it can be marked inactive instead).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DV-5</td><td>Record where a drive physically is (shelf / office / client). <em>See question Q4.</em></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+</table>
+
+<h3>4.4 Projects and locations</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-PR-1</td><td>Any staff member creates a project: event name (required), client name, event type (required), event date, description, notes, up to 30 tags. The creator is recorded automatically.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-PR-2</td><td>Every project has exactly one <strong>primary</strong> location (drive + folder path) and at most one <strong>backup</strong> location on a <em>different</em> drive.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-PR-3</td><td>Only the project's creator or an admin can edit it; only an admin can delete it. Deleting removes the catalog record only — never media on the drives.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-PR-4</td><td>Saving a project and its locations and tags happens all-or-nothing (no half-saved records).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-PR-5</td><td>The project page shows both locations with a one-click “copy path” for each.</td><td><span class="prio should">Should</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-PR-6</td><td>Allow more than one backup copy per project. <em>See question Q1.</em></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-PR-7</td><td>Warn when two people edit the same project at once (today the last save wins).</td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+</table>
+
+<h3>4.5 Search</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-SR-1</td><td>Free-text search across client name, event name, event type, event date (Gregorian, e.g. “2026-06”), drive label, folder path and tags.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-SR-2</td><td>Filters, combinable: event type, drive, drive type, drive status, tag, event date range (from / to).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-SR-3</td><td>Results are paginated (20 per page by default, maximum 100) and each project appears once, showing both its locations.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-SR-4</td><td>Search filters are kept in the page address so a search can be bookmarked or shared with a colleague.</td><td><span class="prio should">Should</span></td><td>Done</td></tr>
+</table>
+
+<h3>4.6 Thumbnails</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-TH-1</td><td>Creator or admin uploads one reference image per project: JPEG, PNG or WebP, at most 2 MB and 20 megapixels.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-TH-2</td><td>Each upload is re-encoded to a small WebP file with a random name and all photo metadata (e.g. GPS) removed.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-TH-3</td><td>Thumbnails are private: only signed-in staff can view them.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-TH-4</td><td>Thumbnails survive server restarts and redeployments (persistent disk or cloud object storage).</td><td><span class="prio must">Must</span></td><td>Depends on hosting</td></tr>
+</table>
+
+<h3>4.7 Catalog labels and dashboard</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-CT-1</td><td>Admin manages tags and event types (16 event types and 6 tags are provided at start). Labels in use cannot be deleted.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DB-1</td><td>Dashboard shows project counts (total and this month), drive counts (HDD / SSD), total / used / free storage, the 5 most recently added drives; admins also see the active user count.</td><td><span class="prio should">Should</span></td><td>Done</td></tr>
+</table>
+
+<h3>4.8 Branding and calendar</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-BR-1</td><td>The interface follows BUZE FILMS identity: orange accent #F0440A on charcoal / black / white; Playfair Display headings, Inter text; the official logo on the sign-in page, sidebar and browser icon, never distorted.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CA-1</td><td>Each user chooses <strong>Gregorian</strong> or <strong>Ethiopian</strong> calendar on the Preferences page.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CA-2</td><td>In Ethiopian mode all dates display as e.g. “Tahsas 13, 2019 E.C.” and date fields open an Ethiopian picker with all 13 months (Meskerem … Pagume), with Pagume having 6 days in leap years and 5 otherwise.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CA-3</td><td>The calendar choice changes only how dates are shown and picked. Dates are stored as Gregorian; switching calendars never changes a record.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CA-4</td><td>The calendar choice follows the user to any device (saved on the server). <span class="muted">Today it is saved per browser.</span></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-CA-5</td><td>Searching by Ethiopian month name (e.g. “Tahsas”) finds matching projects.</td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+</table>
+
+<h3>4.9 Data safety</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-BK-1</td><td>The database and thumbnails are backed up automatically every day to a separate location, keeping at least 14 daily and 6 monthly copies.</td><td><span class="prio must">Must</span></td><td>Planned (hosting)</td></tr>
+  <tr><td class="id">FR-BK-2</td><td>A restore from backup is tested before go-live and then every 3 months.</td><td><span class="prio must">Must</span></td><td>Planned (hosting)</td></tr>
+  <tr><td class="id">FR-BK-3</td><td>Admin can export the catalog (projects with locations) as a spreadsheet (CSV).</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-IM-1</td><td>Existing paper or spreadsheet records can be imported in bulk. <em>See question Q6.</em></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+</table>
+
+<h2><span class="num">5</span>Data requirements</h2>
+<table>
+  <tr><th style="width:34mm">Entity</th><th>Key fields and rules</th></tr>
+  <tr><td>User</td><td>Name, unique email, password hash (bcrypt; plain passwords never stored), role, active flag.</td></tr>
+  <tr><td>Session</td><td>Random ID, user, expiry. Deleted on sign-out, deactivation or password reset.</td></tr>
+  <tr><td>Storage device</td><td>Unique label, HDD/SSD, capacity and used space in bytes, status, serial, notes.</td></tr>
+  <tr><td>Project</td><td>Client name, event name, event type, event date (Gregorian <code>YYYY-MM-DD</code>), description, notes, thumbnail file name, creator, created / updated times (UTC).</td></tr>
+  <tr><td>Project location</td><td>Project, drive, folder path (up to 500 characters), copy type primary/backup. One of each type per project, on different drives.</td></tr>
+  <tr><td>Tag, event type</td><td>Unique names; tags link to projects many-to-many.</td></tr>
+</table>
+<p><strong>Volume estimate (Assumption A5):</strong> up to 200 drives, 20,000 projects and 25 staff in the first 5 years. At about 2 KB per project and 30 KB per thumbnail this is roughly <strong>40 MB of data and 600 MB of thumbnails</strong> — small enough for the lowest hosting tiers.</p>
+<p><strong>Retention:</strong> records are kept indefinitely; users are deactivated, not deleted.</p>
+
+<h2><span class="num">6</span>External interfaces</h2>
+<h3>6.1 User interface</h3>
+<ul>
+  <li>Pages: Sign in, Dashboard, Projects (search), Project detail, New/Edit project, Drives, Drive detail, Tags &amp; event types, Team (admin), Preferences.</li>
+  <li>Works from 360 px phone width to desktop; keyboard usable; visible focus; text contrast at least 4.5 : 1 (WCAG 2.1 AA).</li>
+  <li>Every list shows clear loading, empty and error states.</li>
+</ul>
+<h3>6.2 Programming interface</h3>
+<p>A JSON REST API under <code>/api</code>, documented in <code>docs/API.md</code>. Errors return <code>{"message": "..."}</code> with standard HTTP status codes (400 validation, 401 not signed in, 403 not allowed, 404, 409 conflict, 429 too many requests).</p>
+
+<h2><span class="num">7</span>Non-functional requirements</h2>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th></tr>
+  <tr><td class="id">NF-SE-1</td><td>All traffic uses HTTPS. The database is not reachable directly from the internet.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-2</td><td>Every API request except sign-in and health check requires a valid session; permissions are checked on the server, not only hidden in the interface.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-3</td><td>All database queries are parameterised; all input is validated for type and length.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-4</td><td>Secrets live only in server environment settings, never in the repository or the web app.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-5</td><td>General request limit of 300 per minute per address to blunt abuse.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-PE-1</td><td>Search returns in under 1 second (server time) with 20,000 projects; pages show content within 3 seconds on a 4G connection.</td><td><span class="prio should">Should</span></td></tr>
+  <tr><td class="id">NF-PE-2</td><td>The web app's compressed JavaScript stays under 200 KB (currently about 143 KB).</td><td><span class="prio should">Should</span></td></tr>
+  <tr><td class="id">NF-AV-1</td><td>Available 99% of each month (about 7 hours downtime allowed), excluding announced maintenance. No “sleeping” server that takes a minute to wake.</td><td><span class="prio should">Should</span></td></tr>
+  <tr><td class="id">NF-RC-1</td><td>Recovery: at most 24 hours of data may be lost (RPO); service restored within 1 working day (RTO).</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-MA-1</td><td>Automated tests run with <code>npm test</code>; every change keeps them passing. Database changes go through numbered migration files.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-MA-2</td><td>Calendar conversion uses a tested library (kenat), never an approximate formula; verified for New Year, Pagume and leap years.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-LO-1</td><td>Dates shown in the Addis Ababa time zone with no off-by-one-day errors.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-LO-2</td><td>Amharic interface language. <em>See question Q8.</em></td><td><span class="prio could">Could</span></td></tr>
+</table>
+
+<h2><span class="num">8</span>Deployment and operations</h2>
+<ul>
+  <li><strong>DP-1</strong> The system runs online, reachable at a BUZE FILMS web address (e.g. <code>archive.buzefilms.com</code>) from the office and from the field.</li>
+  <li><strong>DP-2</strong> Hosting must give a persistent database, persistent thumbnail storage, HTTPS and automated off-site backups (FR-BK-1).</li>
+  <li><strong>DP-3</strong> Recommended setup, costs and step-by-step instructions are in the companion <em>Go-Live &amp; Hosting Plan</em>.</li>
+  <li><strong>DP-4</strong> Before go-live: move existing local records and thumbnails to the online system, create real admin accounts, remove test accounts and test data.</li>
+</ul>
+
+<h2><span class="num">9</span>Assumptions and open questions</h2>
+<p>These Stage 1 discovery questions are still unanswered. The requirements above use the assumption shown; please confirm or correct each one.</p>
+<table>
+  <tr><th style="width:10mm">#</th><th>Question</th><th>Current assumption</th></tr>
+  <tr><td class="id">Q1</td><td>Do some projects have more than two copies (e.g. a third drive or cloud copy)?</td><td>No — one primary, one optional backup.</td></tr>
+  <tr><td class="id">Q2</td><td>Should cinematographers and editors have different permissions?</td><td>No — same permissions (A2).</td></tr>
+  <tr><td class="id">Q3</td><td>Should clients be a separate record (phone, contact, all their projects)?</td><td>No — client name is a text field.</td></tr>
+  <tr><td class="id">Q4</td><td>Do you need to track where a drive physically is?</td><td>No — use the drive's notes field.</td></tr>
+  <tr><td class="id">Q5</td><td>How many drives, projects and staff in 5 years?</td><td>200 drives, 20,000 projects, 25 staff (A5).</td></tr>
+  <tr><td class="id">Q6</td><td>Are there paper or spreadsheet records to import?</td><td>Entered by hand; bulk import later if needed.</td></tr>
+  <tr><td class="id">Q7</td><td>Monthly hosting budget?</td><td>Up to about US $10 per month.</td></tr>
+  <tr><td class="id">Q8</td><td>Is an Amharic interface needed?</td><td>English only for version 1.</td></tr>
+</table>
+
+<h2><span class="num">10</span>Acceptance criteria</h2>
+<p>The system is accepted for go-live when all of the following are demonstrated on the online deployment:</p>
+<ol>
+  <li>All <span class="prio must">Must</span> requirements marked Done work as described; <code>npm test</code> passes.</li>
+  <li>An editor cannot edit another person's project or open staff management, even by calling the API directly.</li>
+  <li>Searching a drive label, folder or client name finds each matching project once, with both locations.</li>
+  <li>In Ethiopian mode, Pagume 6, 2015 E.C. saves as 2023-09-11 and Meskerem 1, 2019 E.C. as 2026-09-11; switching back to Gregorian shows the same dates.</li>
+  <li>After restarting and redeploying the server, all records <strong>and thumbnails</strong> are still present.</li>
+  <li>A backup has been restored into an empty database and checked.</li>
+  <li>The site loads over HTTPS on a phone, and the database port is closed to the internet.</li>
+</ol>
+
+<h2><span class="num">11</span>Approval</h2>
+<table>
+  <tr><th>Role</th><th>Name</th><th>Decision</th><th>Date / signature</th></tr>
+  <tr><td>Owner, BUZE FILMS</td><td style="height:12mm"></td><td>Approved / changes requested</td><td></td></tr>
+  <tr><td>Developer</td><td style="height:12mm"></td><td>Approved / changes requested</td><td></td></tr>
+</table>
+
+</body>
+</html>

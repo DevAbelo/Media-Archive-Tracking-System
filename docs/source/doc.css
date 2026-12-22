@@ -1,0 +1,50 @@
+/* Shared print styles for BUZE FILMS project documents (SRS, go-live plan). */
+@font-face { font-family: "Inter"; font-weight: 400; src: url("../../node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; src: url("../../node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 700; src: url("../../node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Playfair Display"; font-weight: 700; src: url("../../node_modules/@fontsource/playfair-display/files/playfair-display-latin-700-normal.woff2") format("woff2"); }
+
+:root {
+  --brand: #f0440a; --accent-text: #b03a00; --charcoal: #1c1c1c; --black: #080808;
+  --text: #1c1c1c; --muted: #555; --line: #e6e0db; --subtle: #f6f2ef; --tint: #fdece4;
+}
+@page { size: A4; margin: 18mm 16mm 20mm; }
+@page :first { margin: 0; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: "Inter", system-ui, sans-serif; font-size: 10pt; line-height: 1.5; color: var(--text); margin: 0; }
+
+.cover { height: 297mm; background: var(--black); color: #f7f3f0; padding: 30mm 22mm; display: flex; flex-direction: column; page-break-after: always; }
+.cover img { width: 62mm; }
+.cover .kicker { margin-top: auto; color: var(--brand); font-weight: 700; letter-spacing: .14em; font-size: 9pt; text-transform: uppercase; }
+.cover h1 { font-family: "Playfair Display", serif; font-size: 34pt; line-height: 1.1; margin: 4mm 0 6mm; color: #f7f3f0; border: 0; }
+.cover .lede { font-size: 12pt; color: #c9c3be; max-width: 140mm; }
+.cover dl { margin-top: 18mm; display: grid; grid-template-columns: 38mm 1fr; gap: 2mm 6mm; font-size: 9.5pt; border-top: 3px solid var(--brand); padding-top: 6mm; }
+.cover dt { color: #a6a6a6; } .cover dd { margin: 0; }
+
+h1, h2 { font-family: "Playfair Display", serif; color: var(--charcoal); }
+h2 { font-size: 17pt; margin: 9mm 0 3mm; padding-bottom: 2mm; border-bottom: 2px solid var(--charcoal); page-break-after: avoid; }
+h2 .num { color: var(--brand); margin-right: 3mm; }
+h3 { font-size: 11.5pt; margin: 6mm 0 2mm; page-break-after: avoid; }
+h4 { font-size: 10pt; margin: 4mm 0 1mm; color: var(--accent-text); page-break-after: avoid; }
+p { margin: 0 0 2.5mm; }
+ul, ol { margin: 0 0 3mm; padding-left: 6mm; } li { margin-bottom: 1mm; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 8.8pt; background: var(--subtle); padding: 0 1mm; border-radius: 2px; }
+pre { font-family: Consolas, "Courier New", monospace; font-size: 8.3pt; background: var(--charcoal); color: #f7f3f0; padding: 3mm 4mm; border-radius: 3px; white-space: pre-wrap; page-break-inside: avoid; margin: 0 0 3mm; }
+pre .c { color: #a6a6a6; }
+
+table { width: 100%; border-collapse: collapse; margin: 1mm 0 4mm; font-size: 8.8pt; page-break-inside: auto; }
+tr { page-break-inside: avoid; }
+th { text-align: left; background: var(--subtle); border-bottom: 2px solid var(--charcoal); padding: 1.6mm 2mm; font-weight: 600; }
+td { border-bottom: 1px solid var(--line); padding: 1.6mm 2mm; vertical-align: top; }
+td.id { font-weight: 600; white-space: nowrap; color: var(--accent-text); }
+.prio { font-size: 7.5pt; font-weight: 700; padding: .3mm 1.5mm; border-radius: 8px; white-space: nowrap; }
+.must { background: var(--charcoal); color: #fff; } .should { background: var(--tint); color: var(--accent-text); } .could { background: var(--subtle); color: var(--muted); }
+
+.callout { border-left: 3px solid var(--brand); background: var(--tint); padding: 3mm 4mm; margin: 2mm 0 4mm; page-break-inside: avoid; }
+.callout.neutral { border-color: var(--charcoal); background: var(--subtle); }
+.callout strong:first-child { display: block; margin-bottom: 1mm; }
+.toc { columns: 2; column-gap: 10mm; padding-left: 5mm; }
+.muted { color: var(--muted); }
+.pb { page-break-before: always; }
+.rec { outline: 2px solid var(--brand); }

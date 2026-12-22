@@ -17,6 +17,8 @@ A complete source project for a company catalog of physical HDD/SSD media. Photo
 - Dashboard, loading/error/empty states, mobile layout, tests, and deployment notes.
 
 ## Read next
+- [Software Requirements Specification (PDF)](docs/SRS.pdf)
+- [Go-Live & Hosting Plan (PDF)](docs/Go-Live-and-Hosting-Plan.pdf) — recommended hosting, backups, step-by-step deployment
 - [Architecture and file explanations](docs/ARCHITECTURE.md)
 - [REST API reference](docs/API.md)
 - [Cloud deployment](docs/DEPLOYMENT.md)
