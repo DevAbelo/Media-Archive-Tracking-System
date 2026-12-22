@@ -23,6 +23,13 @@ export const pool = mysql.createPool({
         }
       : undefined,
 });
+// Send TIMESTAMP values (created_at, updated_at) as UTC on every connection,
+// whatever the MySQL server's own time zone is. The browser converts them
+// to the Africa/Addis_Ababa calendar day. Stored values and DATE columns
+// such as event_date are not affected by this setting.
+pool.on("connection", (connection) => {
+  connection.query("SET time_zone = '+00:00'");
+});
 export async function transaction(work) {
   const db = await pool.getConnection();
   try {

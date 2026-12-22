@@ -1,7 +1,8 @@
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { api, date, errorMessage } from "../services/api";
+import { api, errorMessage } from "../services/api";
+import { DateText } from "../components/DateInput";
 import {
   PageHead,
   useLoad,
@@ -78,13 +79,19 @@ export default function ProjectDetail() {
                 <h2>Project details</h2>
                 <dl>
                   <dt>Event date</dt>
-                  <dd>{date(p.event_date)}</dd>
+                  <dd>
+                    <DateText value={p.event_date} />
+                  </dd>
                   <dt>Created by</dt>
                   <dd>{p.creator_name}</dd>
                   <dt>Registered</dt>
-                  <dd>{date(p.created_at)}</dd>
+                  <dd>
+                    <DateText value={p.created_at} />
+                  </dd>
                   <dt>Last updated</dt>
-                  <dd>{date(p.updated_at)}</dd>
+                  <dd>
+                    <DateText value={p.updated_at} />
+                  </dd>
                 </dl>
                 <div className="flex gap-2 flex-wrap">
                   {p.tags.map((t) => (

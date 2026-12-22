@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { api, errorMessage } from "../services/api";
 import { PageHead, Field, Message, useLoad, LoadState } from "../components/UI";
+import { DateInput } from "../components/DateInput";
 const empty = {
   client_name: "",
   event_name: "",
@@ -131,10 +132,9 @@ export default function ProjectForm() {
                 </select>
               </Field>
               <Field label="Event date (optional)">
-                <input
-                  type="date"
+                <DateInput
                   value={form.event_date}
-                  onChange={(e) => update("event_date", e.target.value)}
+                  onChange={(value) => update("event_date", value)}
                 />
               </Field>
             </div>

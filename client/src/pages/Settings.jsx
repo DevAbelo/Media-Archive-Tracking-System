@@ -2,6 +2,57 @@ import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api, errorMessage } from "../services/api";
 import { PageHead, Field, Message, useLoad, LoadState } from "../components/UI";
+import { usePreferences } from "../context/PreferencesContext";
+import { formatDate, todayIso } from "../lib/calendar";
+export function Preferences() {
+  const { calendar, setCalendar, saved } = usePreferences();
+  const today = todayIso();
+  const options = [
+    ["gregorian", "Gregorian calendar", formatDate(today, "gregorian")],
+    ["ethiopian", "Ethiopian calendar", formatDate(today, "ethiopian")],
+  ];
+  return (
+    <>
+      <PageHead
+        eyebrow="SETTINGS"
+        title="Preferences"
+        description="Choose how dates are shown and picked in your workspace."
+      />
+      <section className="panel preferences-panel">
+        <h2>Calendar</h2>
+        <p className="muted text-sm mt-2 mb-5">
+          Project dates are always stored in the same way. Changing this only
+          changes how dates are displayed and selected.
+        </p>
+        <div className="segmented" role="radiogroup" aria-label="Calendar">
+          {options.map(([value, label, example]) => (
+            <label
+              key={value}
+              className={calendar === value ? "is-selected" : undefined}
+            >
+              <input
+                type="radio"
+                name="calendar"
+                value={value}
+                checked={calendar === value}
+                onChange={() => setCalendar(value)}
+              />
+              <span>
+                <strong>{label}</strong>
+                <small>Today: {example}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+        <p className="muted text-xs mt-4" role="status">
+          {saved
+            ? "Saved for your account in this browser. Time zone: Addis Ababa."
+            : "This browser blocked saving, so the choice applies only until the page is reloaded."}
+        </p>
+      </section>
+    </>
+  );
+}
 export function Labels() {
   return (
     <>

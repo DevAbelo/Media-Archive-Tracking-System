@@ -166,7 +166,7 @@ export default function Devices() {
             <article className="panel" key={d.id}>
               <div className="flex justify-between">
                 <HardDrive size={28} />
-                <span className="badge neutral">{d.status}</span>
+                <span className={"badge status-" + d.status}>{d.status}</span>
               </div>
               <h2 className="mt-4">
                 <Link to={"/devices/" + d.id}>{d.name} ↗</Link>

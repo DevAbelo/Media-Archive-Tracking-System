@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, ArrowRight, HardDrive, FolderSearch } from "lucide-react";
+import { ArrowRight, HardDrive, FolderSearch } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { errorMessage } from "../services/api";
 import { Field, Message } from "../components/UI";
@@ -23,8 +23,14 @@ export default function Login() {
   return (
     <div className="login-page">
       <section className="login-story">
-        <Archive size={38} />
-        <p className="eyebrow">THE COMPANY MEDIA ARCHIVE</p>
+        <img
+          className="login-logo"
+          src="/brand/buze-films-logo-dark-bg.png"
+          alt="BUZE FILMS"
+          width="560"
+          height="438"
+        />
+        <p className="eyebrow">BUZE FILMS · MEDIA ARCHIVE</p>
         <h1>
           Great work.
           <br />
@@ -45,7 +51,7 @@ export default function Login() {
       <section className="login-form">
         <div>
           <p className="eyebrow">WELCOME BACK</p>
-          <h1>Sign in to Archive</h1>
+          <h1>Sign in to the archive</h1>
           <p className="muted mb-8">
             Use your company account to access the workspace.
           </p>

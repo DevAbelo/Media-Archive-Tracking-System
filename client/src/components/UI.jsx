@@ -1,7 +1,8 @@
 import { useEffect, useState, useId, cloneElement } from "react";
 import { Link } from "react-router-dom";
 import { Image, ArrowUpRight, HardDrive, Copy, Check } from "lucide-react";
-import { api, errorMessage, date } from "../services/api";
+import { api, errorMessage } from "../services/api";
+import { DateText } from "./DateInput";
 export function useLoad(url, version = 0) {
   const [state, setState] = useState({ data: null, loading: true, error: "" });
   useEffect(() => {
@@ -30,7 +31,7 @@ export function Message({ error, children }) {
 }
 export function LoadState({ state }) {
   return state.loading ? (
-    <p className="muted" role="status">
+    <p className="muted loading" role="status">
       Loading archive…
     </p>
   ) : state.error ? (
@@ -141,7 +142,9 @@ export function ProjectCard({ project }) {
       <div className="card-body">
         <div className="flex justify-between items-center">
           <span className="badge neutral">{project.event_type}</span>
-          <span className="muted text-xs">{date(project.event_date)}</span>
+          <span className="muted text-xs">
+            <DateText value={project.event_date} />
+          </span>
         </div>
         <Link className="project-title" to={`/projects/${project.id}`}>
           {project.event_name}

@@ -1,6 +1,7 @@
 import { useSearchParams, Link } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
 import { PageHead, useLoad, LoadState, ProjectCard } from "../components/UI";
+import { DateInput } from "../components/DateInput";
 export default function Projects() {
   const [params, setParams] = useSearchParams();
   const list = useLoad("/projects?" + params.toString()),
@@ -85,19 +86,11 @@ export default function Projects() {
           </select>
           <label className="date-filter">
             From
-            <input
-              name="from"
-              type="date"
-              defaultValue={params.get("from") || ""}
-            />
+            <DateInput name="from" defaultValue={params.get("from") || ""} />
           </label>
           <label className="date-filter">
             To
-            <input
-              name="to"
-              type="date"
-              defaultValue={params.get("to") || ""}
-            />
+            <DateInput name="to" defaultValue={params.get("to") || ""} />
           </label>
           <button className="button">Search</button>
           <button

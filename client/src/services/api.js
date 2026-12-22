@@ -30,4 +30,3 @@ export const bytes = (n) => {
     ? (v / 1e12).toFixed(2) + " TB"
     : (v / 1e9).toFixed(1) + " GB";
 };
-export const date = (d) => (d ? String(d).slice(0, 10) : "Not specified");

@@ -1,12 +1,12 @@
 import { NavLink, Outlet, Link } from "react-router-dom";
 import {
-  Archive,
   LayoutDashboard,
   FolderSearch,
   HardDrive,
   Tags,
   Users,
   LogOut,
+  Settings,
 } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
@@ -20,13 +20,19 @@ export default function Layout() {
         Skip to content
       </a>
       <aside className="sidebar">
-        <Link className="brand" to="/">
-          <span className="brand-icon">
-            <Archive size={23} />
-          </span>
-          <span>
-            archive<span className="brand-sub">MEDIA TRACKING</span>
-          </span>
+        <Link
+          className="brand"
+          to="/"
+          aria-label="BUZE FILMS Archive — overview"
+        >
+          <img
+            className="brand-logo"
+            src="/brand/buze-films-logo-dark-bg.png"
+            alt="BUZE FILMS"
+            width="560"
+            height="438"
+          />
+          <span className="brand-sub">MEDIA ARCHIVE</span>
         </Link>
         <p className="nav-caption">YOUR WORKSPACE</p>
         <nav aria-label="Main navigation">
@@ -54,9 +60,18 @@ export default function Layout() {
             <strong>{user.name}</strong>
             <small>{user.role}</small>
           </div>
+          <NavLink
+            className="icon-button profile-settings"
+            to="/preferences"
+            aria-label="Preferences"
+            title="Preferences"
+          >
+            <Settings size={18} />
+          </NavLink>
           <button
             className="icon-button"
             aria-label="Sign out"
+            title="Sign out"
             onClick={async () => {
               try {
                 await logout();
@@ -76,7 +91,7 @@ export default function Layout() {
       </aside>
       <main id="main" className="main">
         <div className="topbar">
-          <span>COMPANY ARCHIVE</span>
+          <span>BUZE FILMS · COMPANY ARCHIVE</span>
           <span className="badge neutral">Private workspace</span>
         </div>
         <Outlet />
