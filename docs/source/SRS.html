@@ -13,9 +13,9 @@
   <h1>BUZE FILMS<br>Media Archive Tracking System</h1>
   <p class="lede">What the system must do, for whom, and how well — the agreed basis for design, testing and going live.</p>
   <dl>
-    <dt>Version</dt><dd>1.0 — draft for approval</dd>
-    <dt>Date</dt><dd>22 December 2026 (Tahsas 13, 2019 E.C.)</dd>
-    <dt>Status</dt><dd>Describes the system as built in commit 8b7795c, plus agreed next steps. Items marked <em>Assumption</em> need confirmation (section 9).</dd>
+    <dt>Version</dt><dd>1.2 — for approval</dd>
+    <dt>Date</dt><dd>23 December 2026 (Tahsas 14, 2019 E.C.)</dd>
+    <dt>Status</dt><dd>Describes the system as built in commit 3c314b3 and the owner's decisions of 23 Dec 2026 (section 9). Requirements marked <em>Planned</em> or <em>Change</em> are still to be built.</dd>
     <dt>Repository</dt><dd>github.com/DevAbelo/Media-Archive-Tracking-System</dd>
   </dl>
 </section>
@@ -30,35 +30,38 @@
   <li>External interfaces</li>
   <li>Non-functional requirements</li>
   <li>Deployment and operations</li>
-  <li>Assumptions and open questions</li>
+  <li>Owner decisions and change log</li>
   <li>Acceptance criteria</li>
   <li>Approval</li>
 </ol>
 
 <h2><span class="num">1</span>Introduction</h2>
 <h3>1.1 Purpose</h3>
-<p>BUZE FILMS stores its photo, video and editing work on many physical hard drives (HDD) and solid-state drives (SSD). Finding where a given client's footage lives — and whether a backup copy exists — currently depends on memory and paper notes. This document specifies a web application that keeps a searchable catalog of <strong>which project is on which drive, in which folder</strong>, including its backup copy.</p>
-<p>It is written for the BUZE FILMS owner and staff who will approve it, and for the developer(s) who build, test and deploy the system.</p>
+<p>BUZE FILMS stores its photo, video and editing work on many physical hard drives (HDD) and solid-state drives (SSD). One drive holds many kinds of files from many projects — camera raw footage, raw photos, JPGs, edited videos, editing project files, even downloaded software. Finding where something lives, whether a backup exists, and who deleted what currently depends on memory and paper notes.</p>
+<p>This document specifies a web application that keeps a searchable catalog of <strong>what is on which drive, in which folder</strong> — down to individual file and folder names — together with a full history of who added, changed or deleted each record. It is written for the BUZE FILMS owner and staff who will approve it, and for the developer(s) who build, test and deploy it.</p>
 
 <h3>1.2 Scope</h3>
-<p><strong>In scope:</strong> staff accounts and roles; a drive (storage device) inventory; project records with one primary and an optional backup location; tags and event types; search and filters; small reference thumbnails; a dashboard; BUZE FILMS branding; Gregorian or Ethiopian calendar display; online deployment.</p>
-<p><strong>Out of scope:</strong> storing the media files themselves (footage stays on the drives); copying or verifying media between drives; client-facing portals; invoicing; public sign-up; email password recovery; multi-factor login (all may be future versions).</p>
+<p><strong>In scope:</strong> staff accounts and roles; a drive inventory; archive items (projects) with their copies on drives, each copy typed by content; marking copies as deleted from a drive; a change history; scanning a drive's file and folder names; search across projects, files and folders; tags and event types; reference thumbnails; dashboard; BUZE FILMS branding; Gregorian or Ethiopian calendar display; running on an office PC with daily backups.</p>
+<p><strong>Out of scope (version 1):</strong> storing or copying the media files themselves; reading file contents; separate client records (client name stays a text field); recording where a drive is physically kept (use the drive notes); bulk import of old paper records; an Amharic interface; invoicing; public sign-up; email password recovery; multi-factor login. Access from outside the office is a later phase (section 8).</p>
 
 <h3>1.3 Definitions</h3>
 <table>
-  <tr><th style="width:30mm">Term</th><th>Meaning</th></tr>
-  <tr><td>Project</td><td>One event or collection of work (e.g. “Abel &amp; Hana Wedding”) that is archived on one or more drives.</td></tr>
-  <tr><td>Drive / device</td><td>A physical HDD or SSD with a stable label written on it (e.g. <code>HDD-08</code>).</td></tr>
-  <tr><td>Location</td><td>A project's folder on one drive. <em>Primary</em> = the main copy; <em>backup</em> = the second copy on a different drive.</td></tr>
-  <tr><td>Thumbnail</td><td>A small reference image for recognising a project. Not the media itself.</td></tr>
+  <tr><th style="width:32mm">Term</th><th>Meaning</th></tr>
+  <tr><td>Project (item)</td><td>One archived piece of work: an event such as “Barok Wedding”, or a collection such as “Software downloads”.</td></tr>
+  <tr><td>Drive</td><td>A physical HDD or SSD with a stable label written on it (e.g. <code>HDD-08</code>).</td></tr>
+  <tr><td>Copy</td><td>Where part of a project is stored: drive + folder + <em>content type</em> + <em>primary</em> or <em>backup</em>.</td></tr>
+  <tr><td>Content type</td><td>What a copy holds: Camera raw footage, Raw photos, JPG photos, Edited video, Editing project files, Software, Other.</td></tr>
+  <tr><td>Removed copy</td><td>A copy whose files were deleted from the drive (e.g. raw footage cleared when the drive was full). It stays in the history but is no longer a current location.</td></tr>
+  <tr><td>Drive scan</td><td>A saved list of every folder and file name (with size and date) on a drive, read from the drive in the browser. File contents are never read.</td></tr>
+  <tr><td>History</td><td>The permanent record of who changed what, and when.</td></tr>
   <tr><td>E.C. / G.C.</td><td>Ethiopian Calendar / Gregorian Calendar.</td></tr>
-  <tr><td>Must / Should / Could</td><td>Priority: required for go-live / important but can follow shortly / desirable later.</td></tr>
+  <tr><td>Must / Should / Could</td><td>Priority: required for go-live / important, can follow shortly / desirable later.</td></tr>
 </table>
 
 <h3>1.4 References</h3>
 <ul>
   <li><code>docs/ARCHITECTURE.md</code>, <code>docs/API.md</code>, <code>docs/TESTING.md</code> in the repository.</li>
-  <li>BUZE FILMS brand reference (palette, Playfair Display + Inter, official logo) supplied 22 Dec 2026.</li>
+  <li>BUZE FILMS brand reference (palette, Playfair Display + Inter, official logo), 22 Dec 2026.</li>
   <li>Companion document: <em>Go-Live &amp; Hosting Plan</em> (docs/Go-Live-and-Hosting-Plan.pdf).</li>
 </ul>
 
@@ -66,47 +69,47 @@
 <h3>2.1 Product perspective</h3>
 <p>A self-contained web application with three parts:</p>
 <ul>
-  <li><strong>Web app</strong> (React) — what staff use in a browser on computers and phones.</li>
-  <li><strong>API</strong> (Node.js / Express) — checks permissions, validates input and talks to the database.</li>
-  <li><strong>Database</strong> (MySQL) — stores all catalog records; plus a <strong>thumbnail store</strong> for the small images.</li>
+  <li><strong>Web app</strong> (React) — what staff use in a browser on office computers and phones.</li>
+  <li><strong>API</strong> (Node.js / Express) — checks permissions, validates input, records history, talks to the database.</li>
+  <li><strong>Database</strong> (MySQL) — all catalog records, drive scans and history; plus a <strong>thumbnail folder</strong> for small images.</li>
 </ul>
-<p>The drives themselves are never connected to the system; staff type the drive label and folder path.</p>
+<p>Version 1 runs on one office PC and is used over the office network. Drives are plugged into staff computers only when being scanned; the system never copies or changes anything on a drive.</p>
 
 <h3>2.2 Operating environment</h3>
 <ul>
-  <li>Browsers: current Chrome, Edge, Firefox and Safari, desktop and mobile.</li>
-  <li>Server: Node.js 22 LTS or newer; MySQL 8.0 or newer (MySQL 5.7 is used only for local development).</li>
-  <li>Time zone context: Africa/Addis_Ababa (UTC+3, no daylight saving).</li>
+  <li>Server: an always-on office PC with Windows 10/11, Node.js 22 LTS or newer, MySQL 8.4 LTS.</li>
+  <li>Staff devices: current Chrome, Edge, Firefox or Safari on computers and phones on the office network. Drive scanning requires desktop Chrome or Edge.</li>
+  <li>Time zone context: Africa/Addis_Ababa (UTC+3).</li>
 </ul>
 
 <h3>2.3 Constraints</h3>
 <ul>
-  <li>Low running cost: the hosting budget is small (see the Go-Live plan).</li>
-  <li>Internet access in Ethiopia can be slow or interrupted; pages must stay light.</li>
-  <li>Dates are stored in Gregorian form so records remain correct whatever calendar a user prefers.</li>
+  <li>Must work inside the office without an internet connection.</li>
+  <li>No fixed hosting budget; version 1 uses free software on an office PC.</li>
+  <li>Dates are stored in Gregorian form so records stay correct whatever calendar a user prefers.</li>
   <li>No secrets (passwords, keys) in the source code repository.</li>
 </ul>
 
 <h2><span class="num">3</span>Users and roles</h2>
 <table>
   <tr><th style="width:30mm">Role</th><th>Who</th><th>Can do</th></tr>
-  <tr><td><strong>Admin</strong></td><td>Owner / archive manager</td><td>Everything: manage staff accounts, drives, tags, event types; edit or delete any project.</td></tr>
-  <tr><td><strong>Cinematographer</strong></td><td>Camera staff</td><td>Search and view all projects; create projects; edit their own projects and thumbnails.</td></tr>
-  <tr><td><strong>Editor</strong></td><td>Post-production staff</td><td>Same as cinematographer.</td></tr>
+  <tr><td><strong>Admin</strong></td><td>Owner / archive manager</td><td>Everything: manage staff accounts, drives, tags, event types; edit or delete any project; see the system-wide Activity page.</td></tr>
+  <tr><td><strong>Cinematographer</strong></td><td>Camera staff — create most records (raw footage, photos)</td><td>Search everything; create projects; edit <em>any</em> project, add copies, mark copies as removed from a drive; scan drives. Cannot delete projects or manage staff, drives, tags or event types.</td></tr>
+  <tr><td><strong>Editor</strong></td><td>Video editors — add edited videos and editing project files</td><td>Same as cinematographer. Typically opens a project and adds the copy holding the edited video or editing project, then finds it again later by searching.</td></tr>
 </table>
-<div class="callout neutral"><strong>Assumption A2</strong>Cinematographer and editor currently have identical permissions; the role only records the person's job. Confirm, or list what should differ.</div>
+<div class="callout neutral"><strong>Decision (Q2)</strong>Cinematographers and editors share the same rights and can edit any project, because one project is worked on by both. Every change is recorded in the history with the person's name (section 4.6), so shared editing stays accountable.</div>
 
 <h2><span class="num">4</span>Functional requirements</h2>
-<p class="muted">Each requirement has an ID for testing and change tracking. Status: <strong>Done</strong> = implemented and tested; <strong>Planned</strong> = not yet built.</p>
+<p class="muted">Each requirement has an ID for testing and change tracking. Status: <strong>Done</strong> = implemented and tested; <strong>Planned</strong> = not yet built; <strong>Change</strong> = built, but must change as described.</p>
 
 <h3>4.1 Sign-in and sessions</h3>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
-  <tr><td class="id">FR-AU-1</td><td>Staff sign in with email and password. There is no public sign-up; an admin creates every account.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-AU-2</td><td>After 20 failed attempts in 15 minutes from one address, further sign-in attempts are refused for the rest of that window.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-AU-1</td><td>Staff sign in with email and password. No public sign-up; an admin creates every account.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-AU-2</td><td>After 20 failed attempts in 15 minutes from one address, further attempts are refused for the rest of that window.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
   <tr><td class="id">FR-AU-3</td><td>A session lasts at most 8 hours. Sign-out ends it immediately on the server.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
   <tr><td class="id">FR-AU-4</td><td>Deactivating a user or resetting their password ends all their sessions immediately.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-AU-5</td><td>Refreshing the page or opening a new tab keeps the user signed in (secure HttpOnly cookie session). <span class="muted">Today a refresh signs the user out.</span></td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-AU-5</td><td>Refreshing the page or opening a new tab keeps the user signed in (secure cookie session). <span class="muted">Today a refresh signs the user out.</span></td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
   <tr><td class="id">FR-AU-6</td><td>A user can change their own password.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
 </table>
 
@@ -114,94 +117,115 @@
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
   <tr><td class="id">FR-US-1</td><td>Admin creates users with name, email, role and an initial password of at least 12 characters.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-US-2</td><td>Admin edits a user's details, resets their password, or deactivates them. Users are never deleted, so authorship history is kept.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-US-3</td><td>An admin cannot demote or deactivate their own account (prevents locking everyone out).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-US-2</td><td>Admin edits a user, resets their password or deactivates them. Users are never deleted, so their name stays on history entries.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-US-3</td><td>An admin cannot demote or deactivate their own account.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
 </table>
 
 <h3>4.3 Drive inventory</h3>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
-  <tr><td class="id">FR-DV-1</td><td>Admin registers a drive: unique label, type (HDD/SSD), capacity, used space, status (active / inactive / maintenance), serial number, notes.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-DV-2</td><td>Used space can never exceed capacity; free space is calculated, not typed. Sizes use decimal units (1 TB = 1,000 GB).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-DV-3</td><td>Everyone can list drives with their project counts and open a drive to see every project on it.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-DV-4</td><td>A drive that holds any project cannot be deleted (it can be marked inactive instead).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-DV-5</td><td>Record where a drive physically is (shelf / office / client). <em>See question Q4.</em></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-DV-1</td><td>Admin registers a drive: unique label, type (HDD/SSD), capacity, used space, status (active / inactive / maintenance), serial number, notes. Where a drive is kept goes in its notes.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DV-2</td><td>Used space can never exceed capacity; free space is calculated. Decimal units (1 TB = 1,000 GB).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DV-3</td><td>Everyone can list drives and open a drive to see its current copies (by project and content type), its last scan and its history.</td><td><span class="prio must">Must</span></td><td>Change</td></tr>
+  <tr><td class="id">FR-DV-4</td><td>A drive holding any current or removed copy cannot be deleted (mark it inactive instead), so history stays complete.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DV-5</td><td>The drives list highlights drives above 90% full, to plan clean-ups.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
 </table>
 
-<h3>4.4 Projects and locations</h3>
+<h3>4.4 Projects and copies</h3>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
-  <tr><td class="id">FR-PR-1</td><td>Any staff member creates a project: event name (required), client name, event type (required), event date, description, notes, up to 30 tags. The creator is recorded automatically.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-PR-2</td><td>Every project has exactly one <strong>primary</strong> location (drive + folder path) and at most one <strong>backup</strong> location on a <em>different</em> drive.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-PR-3</td><td>Only the project's creator or an admin can edit it; only an admin can delete it. Deleting removes the catalog record only — never media on the drives.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-PR-4</td><td>Saving a project and its locations and tags happens all-or-nothing (no half-saved records).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-PR-5</td><td>The project page shows both locations with a one-click “copy path” for each.</td><td><span class="prio should">Should</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-PR-6</td><td>Allow more than one backup copy per project. <em>See question Q1.</em></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
-  <tr><td class="id">FR-PR-7</td><td>Warn when two people edit the same project at once (today the last save wins).</td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-PR-1</td><td>Any staff member creates a project: name (required), client name, event type (required — includes non-event types such as Software), event date, description, notes, up to 30 tags. The creator is recorded automatically.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-PR-2</td><td>A project has one or more copies. Each copy records: drive, folder path, <strong>content type</strong> (Camera raw footage, Raw photos, JPG photos, Edited video, Editing project files, Software, Other) and whether it is the <strong>primary</strong> or a <strong>backup</strong>. <span class="muted">Today: one primary + one optional backup, no content type.</span></td><td><span class="prio must">Must</span></td><td>Change</td></tr>
+  <tr><td class="id">FR-PR-3</td><td>Backups are optional: an item may live on a single drive (e.g. a Software folder). For each content type there is at most one primary; a backup must be on a different drive from that content type's primary. The same drive + folder cannot be entered twice in one project. At most 10 current copies per project.</td><td><span class="prio must">Must</span></td><td>Change</td></tr>
+  <tr><td class="id">FR-PR-4</td><td>Any staff member can edit any project and its copies. Only an admin can delete a project. Deleting removes the catalog record, never files on drives; the deletion stays in the history. <span class="muted">Today: only creator or admin can edit.</span></td><td><span class="prio must">Must</span></td><td>Change</td></tr>
+  <tr><td class="id">FR-PR-5</td><td><strong>Mark as removed from drive:</strong> when files are deleted from a drive (typically raw footage, raw photos and JPGs about a year after delivery, when the drive is full), staff mark that copy removed, with an optional reason. Date and person are recorded. Removed copies stay visible, greyed, under “Removed copies”, and no longer count as current locations.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-PR-6</td><td>When the primary copy of a content type is removed while a backup still exists, the system suggests making the backup the new primary. A project with no current copies at all shows a clear “No copy on any drive” warning.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-PR-7</td><td>Saving a project with its copies and tags happens all-or-nothing.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-PR-8</td><td>The project page shows each current copy grouped by content type, with a one-click “copy path”.</td><td><span class="prio should">Should</span></td><td>Change</td></tr>
+  <tr><td class="id">FR-PR-9</td><td>When two people edit the same project at once, the second save is stopped with a message to reload, instead of silently overwriting.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-PR-10</td><td><strong>Clean-up list:</strong> list current copies of chosen content types (default: raw footage, raw photos, JPGs) on a chosen drive, older than a chosen age (default 12 months after the event date) — to decide what to delete when a drive is full.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
 </table>
 
-<h3>4.5 Search</h3>
+<h3>4.5 Drive scan: file and folder index</h3>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
-  <tr><td class="id">FR-SR-1</td><td>Free-text search across client name, event name, event type, event date (Gregorian, e.g. “2026-06”), drive label, folder path and tags.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-SR-2</td><td>Filters, combinable: event type, drive, drive type, drive status, tag, event date range (from / to).</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-SR-3</td><td>Results are paginated (20 per page by default, maximum 100) and each project appears once, showing both its locations.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-SR-4</td><td>Search filters are kept in the page address so a search can be bookmarked or shared with a colleague.</td><td><span class="prio should">Should</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-SC-1</td><td>On a drive's page, a staff member using desktop Chrome or Edge plugs in that drive, presses <em>Scan drive</em> and selects the drive. The system reads the name, folder path, size and modified date of every folder and file. <strong>File contents are never read, opened or uploaded.</strong></td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-SC-2</td><td>Before saving, the scan shows the number of folders and files and the total size, and warns if the contents look like a different drive. Operating-system folders (<code>$RECYCLE.BIN</code>, <code>System Volume Information</code>) are skipped.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-SC-3</td><td>A new scan replaces that drive's previous list. The scan date, person and counts are recorded in the history. The drive page shows “Last scanned: date, by name”.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-SC-4</td><td>A scan of up to 300,000 entries per drive is supported.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-SC-5</td><td>After a scan, copies whose folder no longer exists on the drive are flagged “Folder not found in last scan”, so staff can mark them removed or correct the path.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-SC-6</td><td>The drive page lets staff browse the scanned folder tree, with folder sizes.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-SC-7</td><td>The drive page lists top-level folders that do not belong to any project, so they can be registered.</td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-SC-8</td><td>After a scan, offer to update the drive's used space from the scan total.</td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
 </table>
 
-<h3>4.6 Thumbnails</h3>
+<h3>4.6 History (activity log)</h3>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
-  <tr><td class="id">FR-TH-1</td><td>Creator or admin uploads one reference image per project: JPEG, PNG or WebP, at most 2 MB and 20 megapixels.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-TH-2</td><td>Each upload is re-encoded to a small WebP file with a random name and all photo metadata (e.g. GPS) removed.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-TH-3</td><td>Thumbnails are private: only signed-in staff can view them.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-TH-4</td><td>Thumbnails survive server restarts and redeployments (persistent disk or cloud object storage).</td><td><span class="prio must">Must</span></td><td>Depends on hosting</td></tr>
+  <tr><td class="id">FR-HI-1</td><td>Every change to a project is recorded with who and when: created; which fields changed (old → new value); copy added, edited, made primary or marked removed (with reason); thumbnail added, replaced or removed; tags changed; project deleted.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-HI-2</td><td>The project page shows its history, newest first, in plain language — e.g. “Nati marked <em>Camera raw footage</em> on HDD-03 as removed — reason: drive full — Tir 12, 2019 E.C.” — plus “Created by” and “Last changed by”.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-HI-3</td><td>Changes to drives (registered, edited, status changed, scanned) and staff accounts (created, role changed, deactivated, password reset — never the password itself) are recorded too. The drive page shows its history.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-HI-4</td><td>History cannot be edited or deleted by anyone through the app, including admins.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-HI-5</td><td>Admin <em>Activity</em> page: all recent changes across the system, filterable by person, drive, action and date range.</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
 </table>
 
-<h3>4.7 Catalog labels and dashboard</h3>
+<h3>4.7 Search</h3>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
-  <tr><td class="id">FR-CT-1</td><td>Admin manages tags and event types (16 event types and 6 tags are provided at start). Labels in use cannot be deleted.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-DB-1</td><td>Dashboard shows project counts (total and this month), drive counts (HDD / SSD), total / used / free storage, the 5 most recently added drives; admins also see the active user count.</td><td><span class="prio should">Should</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-SR-1</td><td>Project search: free text across client name, project name, event type, event date (Gregorian, e.g. “2026-06”), drive label, folder path and tags.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-SR-2</td><td>Project filters, combinable: event type, drive, drive type, drive status, tag, event date range, content type, and “include removed copies”.</td><td><span class="prio must">Must</span></td><td>Change</td></tr>
+  <tr><td class="id">FR-SR-3</td><td><strong>File &amp; folder search:</strong> searching a name or part of a name (e.g. <code>Barok_final</code>, <code>IMG_4521</code>) across all scanned drives shows each match with drive, full path, size, date, file or folder, and the project it belongs to (if its folder is a project copy). Filters: drive, file or folder, file extension.</td><td><span class="prio must">Must</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-SR-4</td><td>Results are paginated (20 per page by default, maximum 100); each project appears once, showing its current copies.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-SR-5</td><td>Search filters are kept in the page address so a search can be bookmarked or shared.</td><td><span class="prio should">Should</span></td><td>Done</td></tr>
 </table>
 
-<h3>4.8 Branding and calendar</h3>
+<h3>4.8 Thumbnails, labels and dashboard</h3>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
-  <tr><td class="id">FR-BR-1</td><td>The interface follows BUZE FILMS identity: orange accent #F0440A on charcoal / black / white; Playfair Display headings, Inter text; the official logo on the sign-in page, sidebar and browser icon, never distorted.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-CA-1</td><td>Each user chooses <strong>Gregorian</strong> or <strong>Ethiopian</strong> calendar on the Preferences page.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-CA-2</td><td>In Ethiopian mode all dates display as e.g. “Tahsas 13, 2019 E.C.” and date fields open an Ethiopian picker with all 13 months (Meskerem … Pagume), with Pagume having 6 days in leap years and 5 otherwise.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-CA-3</td><td>The calendar choice changes only how dates are shown and picked. Dates are stored as Gregorian; switching calendars never changes a record.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
-  <tr><td class="id">FR-CA-4</td><td>The calendar choice follows the user to any device (saved on the server). <span class="muted">Today it is saved per browser.</span></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
-  <tr><td class="id">FR-CA-5</td><td>Searching by Ethiopian month name (e.g. “Tahsas”) finds matching projects.</td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-TH-1</td><td>Any staff member uploads or replaces one reference image per project: JPEG, PNG or WebP, at most 2 MB and 20 megapixels. <span class="muted">Today: creator or admin only.</span></td><td><span class="prio must">Must</span></td><td>Change</td></tr>
+  <tr><td class="id">FR-TH-2</td><td>Uploads are re-encoded to small WebP files with random names and photo metadata (e.g. GPS) removed; viewable only by signed-in staff.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CT-1</td><td>Admin manages tags and event types; labels in use cannot be deleted.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-DB-1</td><td>Dashboard: project counts (total, this month), drive counts, total / used / free storage, drives nearly full, recently added drives, and (for admins) recent activity.</td><td><span class="prio should">Should</span></td><td>Change</td></tr>
 </table>
 
-<h3>4.9 Data safety</h3>
+<h3>4.9 Branding and calendar</h3>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
-  <tr><td class="id">FR-BK-1</td><td>The database and thumbnails are backed up automatically every day to a separate location, keeping at least 14 daily and 6 monthly copies.</td><td><span class="prio must">Must</span></td><td>Planned (hosting)</td></tr>
-  <tr><td class="id">FR-BK-2</td><td>A restore from backup is tested before go-live and then every 3 months.</td><td><span class="prio must">Must</span></td><td>Planned (hosting)</td></tr>
-  <tr><td class="id">FR-BK-3</td><td>Admin can export the catalog (projects with locations) as a spreadsheet (CSV).</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
-  <tr><td class="id">FR-IM-1</td><td>Existing paper or spreadsheet records can be imported in bulk. <em>See question Q6.</em></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+  <tr><td class="id">FR-BR-1</td><td>BUZE FILMS identity: orange #F0440A on charcoal / black / white; Playfair Display headings, Inter text; official logo on sign-in page, sidebar and browser icon, never distorted.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CA-1</td><td>Each user chooses Gregorian or Ethiopian calendar on the Preferences page; all dates, including history entries, follow it.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CA-2</td><td>Ethiopian mode shows dates as “Tahsas 14, 2019 E.C.” with a picker covering all 13 months; Pagume has 6 days in leap years, 5 otherwise.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CA-3</td><td>The calendar choice changes only display and input. Dates are stored as Gregorian; switching never changes a record.</td><td><span class="prio must">Must</span></td><td>Done</td></tr>
+  <tr><td class="id">FR-CA-4</td><td>The calendar choice follows the user to any device (saved on the server). <span class="muted">Today: per browser.</span></td><td><span class="prio could">Could</span></td><td>Planned</td></tr>
+</table>
+
+<h3>4.10 Data safety</h3>
+<table>
+  <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th><th style="width:15mm">Status</th></tr>
+  <tr><td class="id">FR-BK-1</td><td>Every night the database and thumbnails are backed up automatically to an external USB drive reserved for backups (never one of the archive drives) <strong>and</strong> to an off-site cloud copy. Keep 14 daily and 6 monthly copies.</td><td><span class="prio must">Must</span></td><td>Planned (setup)</td></tr>
+  <tr><td class="id">FR-BK-2</td><td>A restore from backup is tested before go-live and then every 3 months.</td><td><span class="prio must">Must</span></td><td>Planned (setup)</td></tr>
+  <tr><td class="id">FR-BK-3</td><td>Admin can export projects with their copies as a spreadsheet (CSV).</td><td><span class="prio should">Should</span></td><td>Planned</td></tr>
 </table>
 
 <h2><span class="num">5</span>Data requirements</h2>
 <table>
   <tr><th style="width:34mm">Entity</th><th>Key fields and rules</th></tr>
   <tr><td>User</td><td>Name, unique email, password hash (bcrypt; plain passwords never stored), role, active flag.</td></tr>
-  <tr><td>Session</td><td>Random ID, user, expiry. Deleted on sign-out, deactivation or password reset.</td></tr>
-  <tr><td>Storage device</td><td>Unique label, HDD/SSD, capacity and used space in bytes, status, serial, notes.</td></tr>
-  <tr><td>Project</td><td>Client name, event name, event type, event date (Gregorian <code>YYYY-MM-DD</code>), description, notes, thumbnail file name, creator, created / updated times (UTC).</td></tr>
-  <tr><td>Project location</td><td>Project, drive, folder path (up to 500 characters), copy type primary/backup. One of each type per project, on different drives.</td></tr>
+  <tr><td>Session</td><td>Random ID, user, expiry.</td></tr>
+  <tr><td>Drive</td><td>Unique label, HDD/SSD, capacity and used space in bytes, status, serial, notes.</td></tr>
+  <tr><td>Project</td><td>Client name, name, event type, event date (Gregorian <code>YYYY-MM-DD</code>), description, notes, thumbnail file name, created by, last changed by, created / updated times (UTC), version number (for FR-PR-9).</td></tr>
+  <tr><td>Copy (project location)</td><td>Project, drive, folder path (≤ 500 characters), content type, primary/backup, status current/removed, removed at, removed by, removal reason.</td></tr>
+  <tr><td>Drive scan</td><td>Drive, scanned at, scanned by, folder count, file count, total bytes.</td></tr>
+  <tr><td>Drive entry</td><td>Drive, full path, name, folder or file, size, modified date, file extension. Replaced on each new scan.</td></tr>
+  <tr><td>History entry</td><td>When (UTC), who, kind of record (project, copy, drive, user), its ID and name, action, details of the change (old and new values). Insert-only.</td></tr>
   <tr><td>Tag, event type</td><td>Unique names; tags link to projects many-to-many.</td></tr>
 </table>
-<p><strong>Volume estimate (Assumption A5):</strong> up to 200 drives, 20,000 projects and 25 staff in the first 5 years. At about 2 KB per project and 30 KB per thumbnail this is roughly <strong>40 MB of data and 600 MB of thumbnails</strong> — small enough for the lowest hosting tiers.</p>
-<p><strong>Retention:</strong> records are kept indefinitely; users are deactivated, not deleted.</p>
+<p><strong>Volume (decision Q5):</strong> fewer than 100 drives expected, because drives are cleared and reused; the design limit stays at <strong>200 drives and 20,000 projects</strong>. With scans of about 20,000 entries per drive, the file index is about 2 million rows (≈ 400 MB); records, history and thumbnails add well under 1 GB. This fits easily on an office PC.</p>
+<p><strong>Retention:</strong> records and history are kept indefinitely; users are deactivated, not deleted.</p>
 
 <h2><span class="num">6</span>External interfaces</h2>
 <h3>6.1 User interface</h3>
 <ul>
-  <li>Pages: Sign in, Dashboard, Projects (search), Project detail, New/Edit project, Drives, Drive detail, Tags &amp; event types, Team (admin), Preferences.</li>
+  <li>Pages: Sign in, Dashboard, Projects (search), Files &amp; folders (search), Project detail with copies and history, New/Edit project, Drives, Drive detail with scan, folder tree and history, Clean-up list, Tags &amp; event types, Team, Activity (admin), Preferences.</li>
   <li>Works from 360 px phone width to desktop; keyboard usable; visible focus; text contrast at least 4.5 : 1 (WCAG 2.1 AA).</li>
   <li>Every list shows clear loading, empty and error states.</li>
 </ul>
@@ -211,53 +235,64 @@
 <h2><span class="num">7</span>Non-functional requirements</h2>
 <table>
   <tr><th style="width:17mm">ID</th><th>Requirement</th><th style="width:16mm">Priority</th></tr>
-  <tr><td class="id">NF-SE-1</td><td>All traffic uses HTTPS. The database is not reachable directly from the internet.</td><td><span class="prio must">Must</span></td></tr>
-  <tr><td class="id">NF-SE-2</td><td>Every API request except sign-in and health check requires a valid session; permissions are checked on the server, not only hidden in the interface.</td><td><span class="prio must">Must</span></td></tr>
-  <tr><td class="id">NF-SE-3</td><td>All database queries are parameterised; all input is validated for type and length.</td><td><span class="prio must">Must</span></td></tr>
-  <tr><td class="id">NF-SE-4</td><td>Secrets live only in server environment settings, never in the repository or the web app.</td><td><span class="prio must">Must</span></td></tr>
-  <tr><td class="id">NF-SE-5</td><td>General request limit of 300 per minute per address to blunt abuse.</td><td><span class="prio must">Must</span></td></tr>
-  <tr><td class="id">NF-PE-1</td><td>Search returns in under 1 second (server time) with 20,000 projects; pages show content within 3 seconds on a 4G connection.</td><td><span class="prio should">Should</span></td></tr>
-  <tr><td class="id">NF-PE-2</td><td>The web app's compressed JavaScript stays under 200 KB (currently about 143 KB).</td><td><span class="prio should">Should</span></td></tr>
-  <tr><td class="id">NF-AV-1</td><td>Available 99% of each month (about 7 hours downtime allowed), excluding announced maintenance. No “sleeping” server that takes a minute to wake.</td><td><span class="prio should">Should</span></td></tr>
-  <tr><td class="id">NF-RC-1</td><td>Recovery: at most 24 hours of data may be lost (RPO); service restored within 1 working day (RTO).</td><td><span class="prio must">Must</span></td></tr>
-  <tr><td class="id">NF-MA-1</td><td>Automated tests run with <code>npm test</code>; every change keeps them passing. Database changes go through numbered migration files.</td><td><span class="prio must">Must</span></td></tr>
-  <tr><td class="id">NF-MA-2</td><td>Calendar conversion uses a tested library (kenat), never an approximate formula; verified for New Year, Pagume and leap years.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-1</td><td>Inside the office, the system is reachable only from the office network (Windows firewall allows it on the private network only), and the office Wi-Fi uses a WPA2/WPA3 password. Any access from outside the office goes only through HTTPS (section 8, phase 2).</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-2</td><td>The database port is never reachable from other computers, even inside the office.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-3</td><td>Every API request except sign-in and health check requires a valid session; permissions are checked on the server.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-4</td><td>All database queries are parameterised; all input is validated for type and length, including scanned file names.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-SE-5</td><td>Secrets live only in the server's settings file, never in the repository or the web app.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-PE-1</td><td>Project search returns in under 1 second and file &amp; folder search in under 2 seconds at the design limit (20,000 projects, 2 million file entries).</td><td><span class="prio should">Should</span></td></tr>
+  <tr><td class="id">NF-PE-2</td><td>A scan of 20,000 entries is read and saved in under 1 minute on the office network.</td><td><span class="prio should">Should</span></td></tr>
+  <tr><td class="id">NF-PE-3</td><td>The web app's compressed JavaScript stays under 200 KB (currently about 143 KB).</td><td><span class="prio should">Should</span></td></tr>
+  <tr><td class="id">NF-AV-1</td><td>Available during office hours whenever the office PC is on: the PC never sleeps, the system starts automatically after a restart, and a UPS protects it from short power cuts.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-RC-1</td><td>At most 24 hours of data may be lost (RPO); the system can be restored on another PC within 1 working day (RTO).</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-MA-1</td><td>Automated tests run with <code>npm test</code> and keep passing; database changes go through numbered migration files.</td><td><span class="prio must">Must</span></td></tr>
+  <tr><td class="id">NF-MA-2</td><td>Calendar conversion uses a tested library (kenat), never an approximate formula.</td><td><span class="prio must">Must</span></td></tr>
   <tr><td class="id">NF-LO-1</td><td>Dates shown in the Addis Ababa time zone with no off-by-one-day errors.</td><td><span class="prio must">Must</span></td></tr>
-  <tr><td class="id">NF-LO-2</td><td>Amharic interface language. <em>See question Q8.</em></td><td><span class="prio could">Could</span></td></tr>
 </table>
 
 <h2><span class="num">8</span>Deployment and operations</h2>
 <ul>
-  <li><strong>DP-1</strong> The system runs online, reachable at a BUZE FILMS web address (e.g. <code>archive.buzefilms.com</code>) from the office and from the field.</li>
-  <li><strong>DP-2</strong> Hosting must give a persistent database, persistent thumbnail storage, HTTPS and automated off-site backups (FR-BK-1).</li>
-  <li><strong>DP-3</strong> Recommended setup, costs and step-by-step instructions are in the companion <em>Go-Live &amp; Hosting Plan</em>.</li>
-  <li><strong>DP-4</strong> Before go-live: move existing local records and thumbnails to the online system, create real admin accounts, remove test accounts and test data.</li>
+  <li><strong>DP-1 Phase 1 — office PC (decision Q10).</strong> The system runs on one always-on office PC. Staff open it from office computers and phones on the office network by name or address (e.g. <code>http://buze-archive</code>). No internet connection or monthly fee is needed.</li>
+  <li><strong>DP-2 Phase 2 — optional remote access.</strong> If staff need it outside the office, add a free Cloudflare Tunnel (HTTPS, no open router ports) or move to a rented server. No code changes are expected.</li>
+  <li><strong>DP-3</strong> Setup steps, backups and maintenance are in the companion <em>Go-Live &amp; Hosting Plan</em>.</li>
+  <li><strong>DP-4</strong> Before go-live: move current records and thumbnails into the office installation, create real accounts, remove test accounts and data.</li>
 </ul>
 
-<h2><span class="num">9</span>Assumptions and open questions</h2>
-<p>These Stage 1 discovery questions are still unanswered. The requirements above use the assumption shown; please confirm or correct each one.</p>
+<h2><span class="num">9</span>Owner decisions and change log</h2>
+<p>Decisions given by the owner on 23 December 2026.</p>
 <table>
-  <tr><th style="width:10mm">#</th><th>Question</th><th>Current assumption</th></tr>
-  <tr><td class="id">Q1</td><td>Do some projects have more than two copies (e.g. a third drive or cloud copy)?</td><td>No — one primary, one optional backup.</td></tr>
-  <tr><td class="id">Q2</td><td>Should cinematographers and editors have different permissions?</td><td>No — same permissions (A2).</td></tr>
-  <tr><td class="id">Q3</td><td>Should clients be a separate record (phone, contact, all their projects)?</td><td>No — client name is a text field.</td></tr>
-  <tr><td class="id">Q4</td><td>Do you need to track where a drive physically is?</td><td>No — use the drive's notes field.</td></tr>
-  <tr><td class="id">Q5</td><td>How many drives, projects and staff in 5 years?</td><td>200 drives, 20,000 projects, 25 staff (A5).</td></tr>
-  <tr><td class="id">Q6</td><td>Are there paper or spreadsheet records to import?</td><td>Entered by hand; bulk import later if needed.</td></tr>
-  <tr><td class="id">Q7</td><td>Monthly hosting budget?</td><td>Up to about US $10 per month.</td></tr>
-  <tr><td class="id">Q8</td><td>Is an Amharic interface needed?</td><td>English only for version 1.</td></tr>
+  <tr><th style="width:10mm">#</th><th>Question</th><th>Decision</th><th style="width:36mm">Effect</th></tr>
+  <tr><td class="id">Q1</td><td>More than two copies?</td><td>Usually one backup, sometimes none (e.g. a Software folder on one drive). One drive holds many kinds of files from many projects. When a drive is full, camera raw footage, raw photos and JPGs are deleted; edited files are kept.</td><td>FR-PR-2/3 content types, optional backups; FR-PR-5 mark removed; FR-PR-10 clean-up list.</td></tr>
+  <tr><td class="id">Q2</td><td>Role differences?</td><td>Same rights. Cinematographers create most records; video editors add the edited video and editing project, and find it again later. Full history of who edited or deleted what.</td><td>FR-PR-4 shared editing; FR-HI-1…5 history.</td></tr>
+  <tr><td class="id">Q3</td><td>Client records?</td><td>Not needed.</td><td>Client name stays text.</td></tr>
+  <tr><td class="id">Q4</td><td>Drive physical location?</td><td>Use drive notes.</td><td>No new field.</td></tr>
+  <tr><td class="id">Q5</td><td>Volume?</td><td>Fewer than 100 drives; drives are cleared and reused over time.</td><td>200 / 20,000 kept as design limit.</td></tr>
+  <tr><td class="id">Q6</td><td>Import old records?</td><td>Typed by hand for now.</td><td>No import tool in v1.</td></tr>
+  <tr><td class="id">Q7</td><td>Hosting budget?</td><td>No fixed budget.</td><td>Free office setup first.</td></tr>
+  <tr><td class="id">Q8</td><td>Amharic interface?</td><td>Not needed.</td><td>English only.</td></tr>
+  <tr><td class="id">Q9</td><td>Find any file or folder?</td><td>Yes — scan folders and files.</td><td>FR-SC-1…8, FR-SR-3.</td></tr>
+  <tr><td class="id">Q10</td><td>Where to run?</td><td>Office PC first.</td><td>Section 8, NF-AV-1, NF-SE-1.</td></tr>
+</table>
+<h3>Change log</h3>
+<table>
+  <tr><th style="width:16mm">Version</th><th style="width:26mm">Date</th><th>Changes</th></tr>
+  <tr><td>1.0</td><td>22 Dec 2026</td><td>First draft describing the built system, with discovery questions as assumptions.</td></tr>
+  <tr><td>1.1</td><td>23 Dec 2026</td><td>First answers applied: several backups, shared editing, last-editor tracking.</td></tr>
+  <tr><td>1.2</td><td>23 Dec 2026</td><td>Owner's clarifications: copies typed by content with optional backups; mark copies removed from a drive; full history (FR-HI); clean-up list; drive scan and file &amp; folder search (FR-SC, FR-SR-3); office-PC deployment with daily local + cloud backups.</td></tr>
 </table>
 
 <h2><span class="num">10</span>Acceptance criteria</h2>
-<p>The system is accepted for go-live when all of the following are demonstrated on the online deployment:</p>
+<p>The system is accepted for go-live when all of the following are shown on the office installation:</p>
 <ol>
-  <li>All <span class="prio must">Must</span> requirements marked Done work as described; <code>npm test</code> passes.</li>
-  <li>An editor cannot edit another person's project or open staff management, even by calling the API directly.</li>
-  <li>Searching a drive label, folder or client name finds each matching project once, with both locations.</li>
-  <li>In Ethiopian mode, Pagume 6, 2015 E.C. saves as 2023-09-11 and Meskerem 1, 2019 E.C. as 2026-09-11; switching back to Gregorian shows the same dates.</li>
-  <li>After restarting and redeploying the server, all records <strong>and thumbnails</strong> are still present.</li>
-  <li>A backup has been restored into an empty database and checked.</li>
-  <li>The site loads over HTTPS on a phone, and the database port is closed to the internet.</li>
+  <li>All <span class="prio must">Must</span> requirements work as described; <code>npm test</code> passes.</li>
+  <li>A cinematographer creates a wedding with <em>Camera raw footage</em> (primary on HDD-01, backup on HDD-02); an editor then adds <em>Edited video</em> and <em>Editing project files</em> on HDD-05. Both names appear in the history.</li>
+  <li>A <em>Software</em> item with a single copy and no backup saves without error; a backup on the same drive as its primary is refused.</li>
+  <li>Marking the raw footage on HDD-01 as removed (reason “drive full”) greys it out, keeps the edited copies current, and shows who removed it and when in the history. No one can delete that history entry.</li>
+  <li>Scanning a test drive with at least 20,000 files saves within 1 minute; searching a file name then finds it with its drive, path and project.</li>
+  <li>A cinematographer or editor cannot delete a project or manage staff, drives, tags or event types — even by calling the API directly.</li>
+  <li>In Ethiopian mode, Pagume 6, 2015 E.C. saves as 2023-09-11 and Meskerem 1, 2019 E.C. as 2026-09-11; switching back shows the same dates.</li>
+  <li>A phone on the office Wi-Fi opens the system by name; after restarting the office PC, the system comes back on its own with all records and thumbnails.</li>
+  <li>Last night's backup exists on the backup USB drive and in the cloud copy, and has been restored into an empty database and checked.</li>
 </ol>
 
 <h2><span class="num">11</span>Approval</h2>

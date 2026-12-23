@@ -11,11 +11,20 @@ import {
   LoadState,
   ProjectCard,
 } from "../components/UI";
+// Sizes are stored in bytes (decimal: 1 TB = 1,000 GB) and typed in TB or GB.
+const UNITS = { TB: 1e12, GB: 1e9 };
+function toUnit(value) {
+  const unit = Number(value) >= UNITS.TB ? "TB" : "GB";
+  return [Number((Number(value) / UNITS[unit]).toFixed(3)), unit];
+}
+const toBytes = (amount, unit) => Math.round(Number(amount) * UNITS[unit]);
 const blank = {
   name: "",
   type: "HDD",
-  capacity: 1000,
+  capacity: 10,
+  capacity_unit: "TB",
   used_space: 0,
+  used_unit: "TB",
   status: "active",
   serial_number: "",
   notes: "",
@@ -30,22 +39,26 @@ export default function Devices() {
   const state = useLoad("/storage-devices", version);
   function edit(d) {
     setError("");
-    setForm(
-      d
-        ? { ...d, capacity: d.capacity / 1e9, used_space: d.used_space / 1e9 }
-        : { ...blank },
-    );
+    if (!d) return setForm({ ...blank });
+    const [capacity, capacity_unit] = toUnit(d.capacity);
+    const [used_space, used_unit] = toUnit(d.used_space);
+    setForm({ ...d, capacity, capacity_unit, used_space, used_unit });
   }
   async function save(e) {
     e.preventDefault();
+    const { capacity_unit, used_unit, ...rest } = form;
+    const data = {
+      ...rest,
+      capacity: toBytes(form.capacity, capacity_unit),
+      used_space: toBytes(form.used_space, used_unit),
+    };
+    if (data.used_space > data.capacity)
+      return setError(
+        `Used space (${bytes(data.used_space)}) can't be more than the capacity (${bytes(data.capacity)}).`,
+      );
     setBusy(true);
     setError("");
     try {
-      const data = {
-        ...form,
-        capacity: Math.round(Number(form.capacity) * 1e9),
-        used_space: Math.round(Number(form.used_space) * 1e9),
-      };
       await api[form.id ? "put" : "post"](
         "/storage-devices" + (form.id ? "/" + form.id : ""),
         data,
@@ -91,23 +104,50 @@ export default function Devices() {
         <form className="panel stack mb-6" onSubmit={save}>
           <h2>{form.id ? "Edit drive" : "Register drive"}</h2>
           <div className="form-grid">
+            <Field label="Device label">
+              <input
+                required
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+            </Field>
             {[
-              ["name", "Device label", "text"],
-              ["capacity", "Capacity (GB, decimal)", "number"],
-              ["used_space", "Used space (GB, decimal)", "number"],
-              ["serial_number", "Serial number (optional)", "text"],
-            ].map(([key, label, type]) => (
+              ["capacity", "capacity_unit", "Capacity"],
+              ["used_space", "used_unit", "Used space"],
+            ].map(([key, unitKey, label]) => (
               <Field label={label} key={key}>
-                <input
-                  type={type}
-                  min={type === "number" ? 0 : undefined}
-                  step={type === "number" ? "0.001" : undefined}
-                  required={key !== "serial_number"}
-                  value={form[key]}
-                  onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                />
+                <span className="unit-input">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.001"
+                    required
+                    value={form[key]}
+                    onChange={(e) =>
+                      setForm({ ...form, [key]: e.target.value })
+                    }
+                  />
+                  <select
+                    aria-label={`${label} unit`}
+                    value={form[unitKey]}
+                    onChange={(e) =>
+                      setForm({ ...form, [unitKey]: e.target.value })
+                    }
+                  >
+                    <option>TB</option>
+                    <option>GB</option>
+                  </select>
+                </span>
               </Field>
             ))}
+            <Field label="Serial number (optional)">
+              <input
+                value={form.serial_number}
+                onChange={(e) =>
+                  setForm({ ...form, serial_number: e.target.value })
+                }
+              />
+            </Field>
             <Field label="Type">
               <select
                 value={form.type}
@@ -135,7 +175,15 @@ export default function Devices() {
             />
           </Field>
           <p className="muted text-sm">
-            1 TB = 1,000 GB. Usage is entered manually.
+            Free space:{" "}
+            {bytes(
+              Math.max(
+                0,
+                toBytes(form.capacity, form.capacity_unit) -
+                  toBytes(form.used_space, form.used_unit),
+              ),
+            )}
+            . 1 TB = 1,000 GB. Usage is entered manually.
           </p>
           <div className="flex gap-3">
             <button className="button" disabled={busy}>

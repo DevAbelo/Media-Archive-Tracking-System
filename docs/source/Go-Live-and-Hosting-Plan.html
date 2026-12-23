@@ -10,221 +10,229 @@
 <section class="cover">
   <img src="../../client/public/brand/buze-films-logo-dark-bg.png" alt="BUZE FILMS">
   <div class="kicker">Go-Live &amp; Hosting Plan</div>
-  <h1>Putting the Media Archive online</h1>
-  <p class="lede">Where to host it, what it costs, how the database and thumbnails are kept safe, and the exact steps to go live.</p>
+  <h1>Running the Media Archive in the office</h1>
+  <p class="lede">Why the office PC comes first, how to set it up, how the database and images are backed up, and how to add online access later.</p>
   <dl>
-    <dt>Version</dt><dd>1.0 — 22 December 2026</dd>
-    <dt>Companion to</dt><dd>Software Requirements Specification v1.0 (requirements DP-1 to DP-4, FR-BK-1/2, NF-AV-1, NF-RC-1)</dd>
+    <dt>Version</dt><dd>2.0 — 23 December 2026</dd>
+    <dt>Companion to</dt><dd>Software Requirements Specification v1.2 (DP-1 to DP-4, FR-BK-1/2, NF-AV-1, NF-SE-1/2, NF-RC-1)</dd>
     <dt>Prices</dt><dd>Checked December 2026. Free plans and prices change — re-check before signing up.</dd>
   </dl>
 </section>
 
 <h2><span class="num">1</span>Summary</h2>
-<div class="callout"><strong>Recommendation: one small rented server (VPS) for about US $6–7 per month, plus free off-site backups.</strong>
-It runs the web app, API, MySQL database and thumbnails together, never sleeps, needs no code changes, and keeps all company data in one place you control. Total first-year cost is roughly <strong>US $85–100</strong> including a web address.</div>
-<p>A completely free setup is possible, but it is only suitable for a demo: the free API server sleeps (about a minute to wake), uploaded thumbnails are lost on every restart, and free database plans have been withdrawn with little notice — Aiven deleted all free MySQL databases on 21 December 2026. Company records need hosting that will still exist next year.</p>
+<div class="callout"><strong>Decision: run the system on one office PC first (free), with automatic daily backups to a USB drive and a free cloud copy.</strong>
+The drives are in the office, so finding or scanning footage happens in the office anyway. An office PC costs nothing per month, works without internet, is fast for searching millions of file names, and keeps all data in-house. Online access can be added later without changing the program (section 7).</div>
+<p>What it needs: one Windows PC that stays on during office hours (an existing desktop is fine), a small UPS against power cuts, and one external USB drive used <em>only</em> for backups.</p>
 
-<h2><span class="num">2</span>What has to go online</h2>
+<h2><span class="num">2</span>Why not free cloud hosting?</h2>
 <table>
-  <tr><th style="width:36mm">Part</th><th>What it is</th><th>What it needs</th></tr>
-  <tr><td><strong>Web app</strong></td><td>The pages staff see (built from <code>client/</code> into static files).</td><td>Any web server or static host; HTTPS.</td></tr>
-  <tr><td><strong>API</strong></td><td>The Node.js program in <code>server/</code> that checks logins and permissions.</td><td>A machine that is always on (no sleeping).</td></tr>
-  <tr><td><strong>Database</strong></td><td>MySQL — all projects, drives, users, tags. The company's real data.</td><td>Persistent storage, daily backups, not open to the internet.</td></tr>
-  <tr><td><strong>Thumbnails</strong></td><td>Small WebP reference images, one per project (about 30 KB each).</td><td>A folder that survives restarts, included in backups.</td></tr>
+  <tr><th style="width:36mm">Free-cloud limit</th><th>What it would mean for BUZE FILMS</th></tr>
+  <tr><td>Server sleeps</td><td>Render's free server stops after 15 minutes without visitors; the next person waits about a minute.</td></tr>
+  <tr><td>Disk wiped</td><td>Anything saved on the free server's disk, such as thumbnails, is lost each time it sleeps. Extra code and another service would be needed.</td></tr>
+  <tr><td>Free databases end</td><td>Aiven deleted all its free MySQL databases on 21 December 2026. Other free databases are “MySQL-compatible” with size limits (TiDB Cloud: 5 GiB free) — tight for millions of scanned file names, and their terms can change at any time.</td></tr>
+  <tr><td>Internet needed</td><td>Every search depends on the office internet line.</td></tr>
 </table>
-<p>The footage itself never goes online: it stays on the physical drives. The system only stores <em>where</em> it is. That is why the data is small (about 40 MB of records and 600 MB of thumbnails even at 20,000 projects) and hosting can be cheap.</p>
+<p>Free cloud is fine for a demo, but not for the only record of where the company's footage lives. Section 7 compares paid online options for later.</p>
 
-<h2><span class="num">3</span>Hosting options compared</h2>
+<h2><span class="num">3</span>How it works in the office</h2>
+<pre>Staff PC / phone (office Wi-Fi) ──▶  Office PC "BUZE-ARCHIVE"  (fixed address, e.g. 192.168.1.50)
+                                       ├─ Caddy web server (port 80)
+                                       │    ├─ /      → web app files
+                                       │    └─ /api/  → Node.js API (local only)
+                                       ├─ MySQL 8.4  (local only, never opened to the network)
+                                       └─ C:\BuzeArchive\thumbnails
+Every evening ─▶ backup to USB drive (E:\) ─▶ copy to Cloudflare R2 (free, off-site)</pre>
+
+<h3>3.1 Choosing the PC</h3>
+<ul>
+  <li>Windows 10 or 11, 8 GB RAM, an SSD with 20 GB free. It does not need to be powerful.</li>
+  <li>Stays on during office hours (or always). Not a laptop that leaves the office.</li>
+  <li>Connected to the office router by cable if possible.</li>
+  <li>A small UPS (≈ 600 VA) so short power cuts don't corrupt the database.</li>
+</ul>
+
+<h3>3.2 Costs</h3>
 <table>
-  <tr><th style="width:30mm">Option</th><th>Cost / month</th><th>Good</th><th>Problems</th><th style="width:22mm">Verdict</th></tr>
-  <tr class="rec"><td><strong>1. One VPS</strong><br><span class="muted">Hetzner CX23, DigitalOcean, Vultr</span></td><td>≈ $6–7<br><span class="muted">Hetzner CX23 €5.49</span></td><td>Always on; persistent disk for database and thumbnails; works with today's code unchanged; predictable bill; easy to move to another provider.</td><td>You (or the developer) apply updates and watch backups — about 30 minutes a month.</td><td><strong>Recommended</strong></td></tr>
-  <tr><td><strong>2. Managed platform</strong><br><span class="muted">Railway Hobby</span></td><td>$5 + usage<br><span class="muted">≈ $5–10</span></td><td>No server administration; MySQL with a click; deploy from GitHub.</td><td>Usage-based bill can grow; 5 GB volume limit on Hobby; thumbnails need a mounted volume; you depend on one company's platform.</td><td>Good alternative</td></tr>
-  <tr><td><strong>3. Office computer</strong><br><span class="muted">+ Cloudflare Tunnel</span></td><td>$0<br><span class="muted">(+ electricity)</span></td><td>Data stays in the office; free secure access from outside through Cloudflare's free tunnel; no open ports.</td><td>Goes offline with office power or internet cuts; needs a UPS; hardware failure risk; backups still needed off-site.</td><td>If office power and internet are reliable</td></tr>
-  <tr><td><strong>4. All-free stack</strong><br><span class="muted">Netlify + Render free + TiDB Cloud Starter + Cloudflare R2</span></td><td>$0</td><td>Costs nothing; fine for showing the app.</td><td>API sleeps after 15 min idle (≈1 min to wake); 750 free hours/month; disk wiped on each sleep, so thumbnails need new storage code; TiDB is “MySQL-compatible”, not MySQL — must be tested; free terms can be withdrawn.</td><td>Demo / testing only</td></tr>
-  <tr><td><strong>Oracle Always Free VM</strong></td><td>$0</td><td>A real free server.</td><td>Allowance halved in 2026; idle machines reclaimed; reports of sudden account closures. Not safe for the only copy of company records.</td><td>Not recommended</td></tr>
-</table>
-<div class="callout neutral"><strong>Payment note</strong>Most providers need an international Visa or Mastercard (or PayPal). Check that your bank card works for online international payments before choosing; this often decides the provider in practice.</div>
-
-<h2><span class="num">4</span>Recommended setup (option 1)</h2>
-<pre>Staff browser ──HTTPS──▶ Nginx (on the VPS)
-                          ├─ /        → web app files (client/dist)
-                          └─ /api/... → Node.js API (127.0.0.1:5000)
-                                          ├─ MySQL 8 (local only, port closed)
-                                          └─ /var/lib/buze-archive/thumbnails
-Every night: database + thumbnails ──▶ Cloudflare R2 (off-site, free up to 10 GB)</pre>
-
-<h3>4.1 Costs</h3>
-<table>
-  <tr><th>Item</th><th>Provider</th><th>Cost</th></tr>
-  <tr><td>Server: 2 vCPU, 4 GB RAM, 40 GB disk</td><td>Hetzner CX23 (or DigitalOcean / Vultr equivalent)</td><td>≈ €5.49 / month (+ tax)</td></tr>
-  <tr><td>Web address</td><td>Use a sub-address of your existing domain (e.g. <code>archive.buzefilms.com</code>) or buy one</td><td>$0 — or ≈ $10–15 / year</td></tr>
-  <tr><td>DNS and HTTPS certificate</td><td>Cloudflare DNS, Let's Encrypt</td><td>Free</td></tr>
-  <tr><td>Off-site backups</td><td>Cloudflare R2 (10 GB free, no download fees)</td><td>Free at this size</td></tr>
-  <tr><td>Uptime alerts</td><td>UptimeRobot or Better Stack free plan</td><td>Free</td></tr>
-  <tr><td colspan="2"><strong>Total</strong></td><td><strong>≈ $6–7 / month</strong></td></tr>
+  <tr><th>Item</th><th>Cost</th></tr>
+  <tr><td>Software (Node.js, MySQL, Caddy, NSSM, rclone)</td><td>Free</td></tr>
+  <tr><td>Office PC</td><td>Existing PC, or a used desktop</td></tr>
+  <tr><td>UPS and a 1–2 TB USB backup drive</td><td>One-time purchase</td></tr>
+  <tr><td>Off-site cloud copy (Cloudflare R2, 10 GB free)</td><td>Free at this size</td></tr>
+  <tr><td><strong>Monthly cost</strong></td><td><strong>$0</strong></td></tr>
 </table>
 
-<h3>4.2 Step by step</h3>
-<p class="muted">Commands are for Ubuntu 24.04. Replace <code>archive.buzefilms.com</code> with your address. Never put real passwords in Git.</p>
+<h2><span class="num">4</span>Step-by-step setup</h2>
+<p class="muted">Run PowerShell commands as Administrator. Folder used: <code>C:\BuzeArchive</code>. Never put real passwords in Git.</p>
 
-<h4>1. Create the server</h4>
+<h4>1. Prepare Windows</h4>
 <ol>
-  <li>Create the VPS with Ubuntu 24.04 and add your SSH key (no password login).</li>
-  <li>In your DNS (e.g. Cloudflare), point <code>archive</code> to the server's IP address.</li>
+  <li>Rename the PC to <code>BUZE-ARCHIVE</code> (Settings → System → About → Rename).</li>
+  <li>In the office router, give this PC a <strong>fixed (reserved) IP address</strong>, e.g. <code>192.168.1.50</code>. Staff bookmark <code>http://192.168.1.50</code> — phones do not always find PCs by name.</li>
+  <li>Power settings: Sleep = <em>Never</em>. Set Windows Update “active hours” to office hours.</li>
+  <li>Make sure the office network is marked <em>Private</em>:</li>
 </ol>
-<pre><span class="c"># basic safety: updates, firewall (only SSH + web), automatic security patches</span>
-apt update &amp;&amp; apt upgrade -y
-apt install -y ufw unattended-upgrades nginx mysql-server certbot python3-certbot-nginx git
-ufw allow OpenSSH &amp;&amp; ufw allow 'Nginx Full' &amp;&amp; ufw enable
-adduser --system --group --home /opt/buze-archive buze</pre>
+<pre>Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private</pre>
 
-<h4>2. Install Node.js 22 LTS and the app</h4>
-<pre>curl -fsSL https://deb.nodesource.com/setup_22.x | bash - &amp;&amp; apt install -y nodejs
-git clone https://github.com/DevAbelo/Media-Archive-Tracking-System.git /opt/buze-archive/app
-cd /opt/buze-archive/app &amp;&amp; npm ci &amp;&amp; npm run build
-mkdir -p /var/lib/buze-archive/thumbnails &amp;&amp; chown -R buze:buze /var/lib/buze-archive /opt/buze-archive</pre>
+<h4>2. Install the software</h4>
+<ul>
+  <li><strong>Node.js 22 LTS</strong> (nodejs.org, Windows installer) and <strong>Git</strong> (git-scm.com).</li>
+  <li><strong>MySQL 8.4 LTS</strong> (dev.mysql.com, Windows MSI): choose “Run as Windows Service, start at boot”, port 3306, and <em>do not</em> tick “open Windows Firewall port”. Then add <code>bind-address=127.0.0.1</code> under <code>[mysqld]</code> in <code>C:\ProgramData\MySQL\MySQL Server 8.4\my.ini</code> and restart the MySQL service.</li>
+  <li><strong>Caddy</strong> (caddyserver.com, Windows amd64) → save as <code>C:\BuzeArchive\caddy.exe</code>.</li>
+  <li><strong>NSSM</strong> (nssm.cc) → <code>C:\BuzeArchive\nssm.exe</code> — runs programs as Windows services.</li>
+</ul>
+<div class="callout neutral"><strong>If this is the PC that runs MAMP today</strong>Stop MAMP's MySQL before installing MySQL 8.4 (both use port 3306). MAMP stays useful for development; the live data moves to MySQL 8.4 in section 5.1.</div>
 
-<h4>3. Database</h4>
-<pre>mysql_secure_installation
-mysql -e "CREATE DATABASE media_archive CHARACTER SET utf8mb4;
+<h4>3. Get the app</h4>
+<pre>git clone https://github.com/DevAbelo/Media-Archive-Tracking-System.git C:\BuzeArchive\app
+cd C:\BuzeArchive\app
+npm ci
+npm run build
+mkdir C:\BuzeArchive\thumbnails, C:\BuzeArchive\backups</pre>
+
+<h4>4. Database and settings</h4>
+<pre>mysql -u root -p -e "CREATE DATABASE media_archive CHARACTER SET utf8mb4;
   CREATE USER 'media_archive_app'@'localhost' IDENTIFIED BY '&lt;long random password&gt;';
-  GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON media_archive.* TO 'media_archive_app'@'localhost';"</pre>
-<p>MySQL only listens on the server itself (default on Ubuntu) and the firewall blocks port 3306, so the database cannot be reached from the internet.</p>
-
-<h4>4. Production settings — <code>/opt/buze-archive/app/server/.env</code></h4>
+  GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON media_archive.* TO 'media_archive_app'@'localhost';
+  CREATE USER 'archive_backup'@'localhost' IDENTIFIED BY '&lt;another random password&gt;';
+  GRANT SELECT,SHOW VIEW,TRIGGER ON media_archive.* TO 'archive_backup'@'localhost';"</pre>
+<p>Create <code>C:\BuzeArchive\app\server\.env</code>:</p>
 <pre>NODE_ENV=production
 HOST=127.0.0.1
 PORT=5000
-CLIENT_URL=https://archive.buzefilms.com
+CLIENT_URL=http://192.168.1.50,http://buze-archive
 TRUST_PROXY=1
 DB_HOST=localhost
 DB_PORT=3306
 DB_NAME=media_archive
 DB_USER=media_archive_app
-DB_PASSWORD=&lt;same password as step 3&gt;
+DB_PASSWORD=&lt;same password as above&gt;
 JWT_SECRET=&lt;run: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"&gt;
-UPLOAD_DIR=/var/lib/buze-archive/thumbnails</pre>
-<pre>chmod 600 server/.env &amp;&amp; chown buze:buze server/.env
-sudo -u buze npm run db:migrate          <span class="c"># create tables</span>
-sudo -u buze npm run admin:create        <span class="c"># first real admin (skip if importing local data, section 5.1)</span></pre>
+UPLOAD_DIR=C:/BuzeArchive/thumbnails</pre>
+<pre>npm run db:migrate        <span class="c"># create the tables</span>
+npm run admin:create      <span class="c"># first real admin (skip if moving data, section 5.1)</span></pre>
 
-<h4>5. Keep the API running — <code>/etc/systemd/system/buze-archive.service</code></h4>
-<pre>[Unit]
-Description=BUZE FILMS Media Archive API
-After=network.target mysql.service
-
-[Service]
-User=buze
-WorkingDirectory=/opt/buze-archive/app
-ExecStart=/usr/bin/npm start
-Restart=always
-
-[Install]
-WantedBy=multi-user.target</pre>
-<pre>systemctl enable --now buze-archive</pre>
-
-<h4>6. Web server and HTTPS — <code>/etc/nginx/sites-available/buze-archive</code></h4>
-<pre>server {
-  server_name archive.buzefilms.com;
-  root /opt/buze-archive/app/client/dist;
-  client_max_body_size 3m;                 <span class="c"># thumbnails up to 2 MB</span>
-  location /api/ { proxy_pass http://127.0.0.1:5000;
-                   proxy_set_header Host $host;
-                   proxy_set_header X-Forwarded-For $remote_addr;
-                   proxy_set_header X-Forwarded-Proto $scheme; }
-  location / { try_files $uri /index.html; } <span class="c"># page links work after refresh</span>
+<h4>5. Web server — <code>C:\BuzeArchive\Caddyfile</code></h4>
+<pre>http:// {
+  encode gzip
+  handle /api/* {
+    reverse_proxy 127.0.0.1:5000
+  }
+  handle {
+    root * C:/BuzeArchive/app/client/dist
+    try_files {path} /index.html
+    file_server
+  }
 }</pre>
-<pre>ln -s /etc/nginx/sites-available/buze-archive /etc/nginx/sites-enabled/
-nginx -t &amp;&amp; systemctl reload nginx
-certbot --nginx -d archive.buzefilms.com     <span class="c"># free HTTPS, renews automatically</span></pre>
 
-<h2><span class="num">5</span>Managing the database and images online</h2>
+<h4>6. Start automatically with Windows, and open the firewall for the office only</h4>
+<pre>cd C:\BuzeArchive
+.\nssm.exe install BuzeArchiveAPI "C:\Program Files\nodejs\node.exe" "C:\BuzeArchive\app\server\src\server.js"
+.\nssm.exe set BuzeArchiveAPI AppDirectory C:\BuzeArchive\app\server
+.\nssm.exe install BuzeArchiveWeb C:\BuzeArchive\caddy.exe run --config C:\BuzeArchive\Caddyfile
+Start-Service BuzeArchiveAPI, BuzeArchiveWeb
 
-<h3>5.1 Moving your current data from MAMP</h3>
-<p>Records already entered on the office computer (e.g. “barok wedding”, the beza and nati accounts) can be moved instead of retyped. Delete test records first (the “Abel &amp; Hana Wedding” test project, test drives HDD-03 / HDD-08, the <code>admin@local.test</code> and <code>ed@local.test</code> accounts).</p>
-<pre><span class="c"># on the office PC (Git Bash), with MAMP's MySQL running</span>
+New-NetFirewallRule -DisplayName "BUZE Archive (office only)" -Direction Inbound `
+  -Protocol TCP -LocalPort 80 -Profile Private -Action Allow</pre>
+<p>Now open <code>http://192.168.1.50</code> from another office computer and from a phone on the office Wi-Fi. Restart the PC once and check the system comes back by itself.</p>
+
+<h2><span class="num">5</span>Managing the data</h2>
+
+<h3>5.1 Moving the current records from MAMP</h3>
+<p>Records already entered (e.g. “barok wedding”, the beza and nati accounts) are moved, not retyped. First delete the test records: project “Abel &amp; Hana Wedding”, drives HDD-03 / HDD-08, accounts <code>admin@local.test</code> and <code>ed@local.test</code>.</p>
+<pre><span class="c"># with MAMP's MySQL running (Git Bash)</span>
 /c/MAMP/bin/mysql/bin/mysqldump -u root -p --single-transaction --no-create-info \
   --ignore-table=media_archive.schema_migrations --ignore-table=media_archive.auth_sessions \
   media_archive &gt; archive-data.sql
-scp archive-data.sql server/uploads/thumbnails/*.webp root@&lt;server-ip&gt;:/tmp/
+<span class="c"># stop MAMP's MySQL, start MySQL 8.4, then (after step 4's migrate, before any admin is created):</span>
+mysql -u root -p media_archive -e "DELETE FROM project_tags; DELETE FROM tags; DELETE FROM event_types;"
+mysql -u root -p media_archive &lt; archive-data.sql
+copy D:\media-archive-system\server\uploads\thumbnails\*.webp C:\BuzeArchive\thumbnails\</pre>
+<p>The <code>DELETE</code> clears the starter tags and event types so the imported ones keep their IDs. Staff passwords keep working; only their secure hashes are copied.</p>
 
-<span class="c"># on the server, after step 4 (tables created by migrate, no admin created yet)</span>
-mysql media_archive -e "DELETE FROM project_tags; DELETE FROM tags; DELETE FROM event_types;"
-mysql media_archive &lt; /tmp/archive-data.sql
-mv /tmp/*.webp /var/lib/buze-archive/thumbnails/ &amp;&amp; chown buze:buze /var/lib/buze-archive/thumbnails/*</pre>
-<p>The first <code>DELETE</code> clears the starter tags and event types that migrate adds, so the imported ones (with their original IDs) fit. Existing staff passwords keep working because only password hashes are copied.</p>
-
-<h3>5.2 Automatic daily backups (requirement FR-BK-1)</h3>
+<h3>5.2 Automatic backups (FR-BK-1)</h3>
 <ol>
-  <li>Create a free Cloudflare account → R2 → a private bucket <code>buze-archive-backups</code> and an API token limited to that bucket.</li>
-  <li>Install <code>rclone</code> on the server and configure a remote named <code>r2</code> with that token.</li>
-  <li>Save this as <code>/usr/local/bin/buze-backup</code> and run it every night at 02:00 with cron:</li>
+  <li>Plug in the backup USB drive (here <code>E:</code>). Label it “BACKUP — do not use for footage”.</li>
+  <li>Save the backup user's login in <code>C:\BuzeArchive\backup.cnf</code> (only Administrators may read it):
+<pre>[client]
+user=archive_backup
+password=&lt;backup user password&gt;</pre></li>
+  <li>Save this as <code>C:\BuzeArchive\backup.ps1</code>:</li>
 </ol>
-<pre>#!/bin/sh
-set -e
-D=$(date +%F)
-mysqldump --single-transaction media_archive | gzip &gt; /var/backups/db-$D.sql.gz
-tar -czf /var/backups/thumbs-$D.tar.gz -C /var/lib/buze-archive thumbnails
-rclone copy /var/backups r2:buze-archive-backups/daily
-find /var/backups -type f -mtime +14 -delete                  <span class="c"># keep 14 days on the server</span>
-rclone delete --min-age 180d r2:buze-archive-backups/daily    <span class="c"># keep 6 months off-site</span>
-
-<span class="c"># crontab -e  (as root)</span>
-0 2 * * * /usr/local/bin/buze-backup</pre>
-<p>Also enable the provider's weekly server snapshot (about 20% of the server price) as a second safety net.</p>
+<pre>$d    = Get-Date -Format yyyy-MM-dd
+$dir  = "C:\BuzeArchive\backups"
+$bin  = "C:\Program Files\MySQL\MySQL Server 8.4\bin"
+&amp; "$bin\mysqldump.exe" --defaults-extra-file=C:\BuzeArchive\backup.cnf `
+    --single-transaction --no-tablespaces --result-file="$dir\db-$d.sql" media_archive
+Compress-Archive "$dir\db-$d.sql" "$dir\db-$d.zip" -Force; Remove-Item "$dir\db-$d.sql"
+Compress-Archive C:\BuzeArchive\thumbnails "$dir\thumbs-$d.zip" -Force
+robocopy $dir E:\BuzeArchiveBackups\daily /XO /NFL /NDL                      <span class="c"># USB copy</span>
+if ((Get-Date).Day -eq 1) { robocopy $dir E:\BuzeArchiveBackups\monthly "*$d*" }
+&amp; C:\BuzeArchive\rclone.exe copy $dir r2:buze-archive-backups/daily        <span class="c"># cloud copy</span>
+Get-ChildItem $dir, E:\BuzeArchiveBackups\daily | Where LastWriteTime -lt (Get-Date).AddDays(-14) | Remove-Item
+&amp; C:\BuzeArchive\rclone.exe delete --min-age 180d r2:buze-archive-backups/daily</pre>
+<ol start="4">
+  <li><strong>Cloud copy:</strong> create a free Cloudflare account → R2 → private bucket <code>buze-archive-backups</code> and an API token for that bucket only; download <code>rclone.exe</code> (rclone.org) and run <code>rclone config</code> to add a remote named <code>r2</code>.</li>
+  <li><strong>Schedule it:</strong> Task Scheduler → Create Task → run <code>powershell -File C:\BuzeArchive\backup.ps1</code> daily at 17:00, “run whether user is logged on or not”, and tick “run as soon as possible after a scheduled start is missed”.</li>
+</ol>
+<p>If the internet is down, the USB copy still happens; the cloud copy catches up next time.</p>
 
 <h3>5.3 Testing a restore (FR-BK-2) — before go-live, then every 3 months</h3>
-<pre>mysql -e "CREATE DATABASE restore_test"
-gunzip -c /var/backups/db-&lt;date&gt;.sql.gz | mysql restore_test
-mysql restore_test -e "SELECT COUNT(*) FROM projects"    <span class="c"># compare with the live count</span>
-mysql -e "DROP DATABASE restore_test"</pre>
-<p>A backup that has never been restored is not yet a backup.</p>
+<pre>mysql -u root -p -e "CREATE DATABASE restore_test"
+<span class="c"># unzip E:\BuzeArchiveBackups\daily\db-&lt;date&gt;.zip, then:</span>
+mysql -u root -p restore_test &lt; db-&lt;date&gt;.sql
+mysql -u root -p restore_test -e "SELECT COUNT(*) FROM projects"   <span class="c"># compare with the live count</span>
+mysql -u root -p -e "DROP DATABASE restore_test"</pre>
+<p>If the office PC ever dies: install the software on another PC (section 4, steps 1–6), restore the latest backup and thumbnails, and staff carry on — within one working day (NF-RC-1).</p>
 
-<h3>5.4 Looking at the database directly</h3>
-<p>Day-to-day work happens in the app. When the developer needs to inspect tables, use <strong>MySQL Workbench</strong> or <strong>HeidiSQL</strong> on a laptop, connected <em>through SSH</em> (both have an “SSH tunnel” option). Do <strong>not</strong> install phpMyAdmin on the public server or open port 3306 — that is the most common way small company databases are stolen.</p>
+<h3>5.4 Looking inside the database</h3>
+<p>Day-to-day work happens in the app. For direct inspection, use <strong>MySQL Workbench</strong> or <strong>HeidiSQL</strong> on the office PC itself. MySQL is not reachable from other computers, and phpMyAdmin is not needed.</p>
 
-<h3>5.5 How thumbnails are handled</h3>
+<h3>5.5 Thumbnails and drive scans</h3>
 <ul>
-  <li>Uploaded images are shrunk, cleaned of metadata and saved as random-named WebP files in <code>/var/lib/buze-archive/thumbnails</code>.</li>
-  <li>They are served only through the API to signed-in staff — there is no public image folder.</li>
-  <li>The folder is outside the app folder, so updating the app never touches it, and the nightly backup includes it.</li>
-  <li>Space: 20,000 thumbnails ≈ 600 MB — the 40 GB disk is ample.</li>
+  <li>Thumbnails are stored as small WebP files in <code>C:\BuzeArchive\thumbnails</code>, outside the app folder, so updates never touch them; they are in every backup.</li>
+  <li>Drive scans (planned, SRS 4.5) are stored in the database — about 400 MB for 100 drives of 20,000 files — so they are backed up automatically.</li>
 </ul>
 
-<h2><span class="num">6</span>Running it long term</h2>
+<h2><span class="num">6</span>Running it day to day</h2>
 <table>
-  <tr><th style="width:30mm">Task</th><th style="width:24mm">How often</th><th>How</th></tr>
-  <tr><td>Install an app update</td><td>When released</td><td><code>cd /opt/buze-archive/app &amp;&amp; git pull &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; sudo -u buze npm run db:migrate &amp;&amp; systemctl restart buze-archive</code> — take a backup first.</td></tr>
-  <tr><td>Security patches</td><td>Automatic</td><td><code>unattended-upgrades</code>; reboot monthly if asked.</td></tr>
-  <tr><td>Check backups arrived</td><td>Weekly</td><td>Look in the R2 bucket for last night's files.</td></tr>
+  <tr><th style="width:32mm">Task</th><th style="width:24mm">How often</th><th>How</th></tr>
+  <tr><td>Install an app update</td><td>When released</td><td>Run the backup first, then: <code>cd C:\BuzeArchive\app; git pull; npm ci; npm run build; npm run db:migrate; Restart-Service BuzeArchiveAPI</code></td></tr>
+  <tr><td>Check backups</td><td>Weekly</td><td>Today's files exist in <code>E:\BuzeArchiveBackups\daily</code> and in the R2 bucket.</td></tr>
   <tr><td>Restore test</td><td>Every 3 months</td><td>Section 5.3.</td></tr>
-  <tr><td>Uptime alerts</td><td>Continuous</td><td>Free UptimeRobot check on <code>https://archive.buzefilms.com/api/health</code>, emailing the owner.</td></tr>
-  <tr><td>Disk space</td><td>Monthly</td><td><code>df -h</code> — act above 80% used.</td></tr>
+  <tr><td>Windows updates</td><td>Monthly</td><td>Let updates install outside office hours; check the system after the restart.</td></tr>
   <tr><td>Staff leaving</td><td>As needed</td><td>Deactivate their account in Team (ends their sessions at once).</td></tr>
-  <tr><td>Node.js / Ubuntu major upgrade</td><td>Every 2 years</td><td>Node 22 is supported until April 2027 — plan a move to Node 24 LTS in early 2027.</td></tr>
+  <tr><td>Node.js upgrade</td><td>Early 2027</td><td>Node 22 support ends April 2027; install Node 24 LTS and restart the API service.</td></tr>
 </table>
 
-<h2><span class="num">7</span>Go-live checklist</h2>
+<h2><span class="num">7</span>Phase 2: access from outside the office (later)</h2>
+<table>
+  <tr><th style="width:34mm">Option</th><th style="width:26mm">Cost / month</th><th>Notes</th></tr>
+  <tr class="rec"><td><strong>A. Cloudflare Tunnel</strong> to the office PC</td><td>$0 (+ a domain ≈ $10–15/year)</td><td>Easiest next step. Gives an HTTPS address such as <code>archive.buzefilms.com</code> with no open router ports; optional extra login with Cloudflare Access (free for small teams). Works only while the office PC and internet are on.</td></tr>
+  <tr><td><strong>B. Small rented server (VPS)</strong></td><td>≈ $6–7 (Hetzner CX23 €5.49)</td><td>Always online from anywhere, independent of office power and internet. The whole system moves there, with the same backups to R2. Recommended if remote access becomes daily work.</td></tr>
+  <tr><td><strong>C. Managed platform</strong></td><td>$5 + usage (Railway Hobby)</td><td>No server administration, but usage-based billing and a 5 GB volume limit on the Hobby plan.</td></tr>
+</table>
+<p>None of these need program changes. Most providers require an international Visa or Mastercard. VPS steps are in <code>docs/DEPLOYMENT.md</code> and will be expanded when phase 2 is chosen.</p>
+
+<h2><span class="num">8</span>Go-live checklist</h2>
 <ol>
-  <li>SRS approved; open questions Q1–Q8 answered.</li>
-  <li>Server created, firewall on, HTTPS working at the chosen address.</li>
-  <li>Test data removed locally; real data imported (section 5.1) or a real admin created.</li>
+  <li>SRS v1.2 approved, and its Must requirements built and tested.</li>
+  <li>Office PC prepared: fixed address, never sleeps, UPS connected.</li>
+  <li>Test data removed; real data moved (section 5.1) or a real admin created.</li>
   <li>Every staff member has their own account; nobody shares a login.</li>
-  <li>Upload a thumbnail, restart the server (<code>systemctl restart buze-archive</code>) and reboot — thumbnail still shows.</li>
-  <li>First nightly backup present in R2; restore test passed.</li>
-  <li>SRS acceptance criteria (section 10) passed on the live site, from a phone too.</li>
-  <li>Owner has: server provider login, Cloudflare login, domain login, and the location of <code>server/.env</code> — stored in a password manager, with a second trusted person able to access them.</li>
+  <li>The system opens from another PC and a phone; after a PC restart it comes back on its own.</li>
+  <li>First backup present on the USB drive and in R2; restore test passed.</li>
+  <li>SRS acceptance criteria (section 10) passed.</li>
+  <li>The owner keeps the MySQL root password, the <code>server\.env</code> location and the Cloudflare login in a password manager, with a second trusted person able to access them.</li>
 </ol>
 
-<h2><span class="num">8</span>Sources (checked December 2026)</h2>
+<h2><span class="num">9</span>Sources (checked December 2026)</h2>
 <ul class="muted">
-  <li>Render free web services sleep after 15 minutes idle, ≈1 minute to wake — render.com/docs/faq; render.com/docs/free</li>
+  <li>Render free web services sleep after 15 minutes idle, ≈1 minute to wake — render.com/docs/faq</li>
   <li>Aiven free MySQL retired; free services deleted 21 Dec 2026 — aiven.io/free-mysql-database</li>
   <li>TiDB Cloud Starter free quota: 5 GiB row storage per instance — docs.pingcap.com/tidbcloud/serverless-faqs</li>
   <li>Cloudflare R2: 10 GB-month free, no egress fees — developers.cloudflare.com/r2/pricing</li>
-  <li>Hetzner 2026 price changes (CX23 €5.49) — betterstack.com, northflank.com Hetzner reviews</li>
+  <li>Hetzner 2026 price changes (CX23 €5.49) — betterstack.com and northflank.com Hetzner reviews</li>
   <li>Railway Hobby $5/month incl. $5 usage, 5 GB volumes — docs.railway.com/pricing/plans</li>
-  <li>Oracle Always Free changes and idle reclamation — oracle.com/cloud/free (via 2026 reviews)</li>
 </ul>
 
 </body>

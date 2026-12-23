@@ -1,8 +1,17 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { api, errorMessage } from "../services/api";
-import { PageHead, Field, Message, useLoad, LoadState } from "../components/UI";
+import { ImagePlus } from "lucide-react";
+import {
+  PageHead,
+  Field,
+  Message,
+  useLoad,
+  LoadState,
+  Thumbnail,
+} from "../components/UI";
 import { DateInput } from "../components/DateInput";
+import { prepareImage, fileSize } from "../lib/image";
 const empty = {
   client_name: "",
   event_name: "",
@@ -24,6 +33,10 @@ export default function ProjectForm() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [file, setFile] = useState(null),
+    [preview, setPreview] = useState(""),
+    [imageNote, setImageNote] = useState(""),
+    [imageBusy, setImageBusy] = useState(false),
+    [dragging, setDragging] = useState(false),
     [savedId, setSavedId] = useState(null);
   useEffect(() => {
     if (id) {
@@ -57,6 +70,27 @@ export default function ProjectForm() {
         i === index ? { ...l, [key]: value } : l,
       ),
     }));
+  }
+  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+  async function chooseImage(original, input) {
+    setFile(null);
+    setPreview("");
+    setImageNote("");
+    if (!original) return;
+    setImageBusy(true);
+    try {
+      const ready = await prepareImage(original);
+      setFile(ready);
+      setPreview(URL.createObjectURL(ready));
+      setImageNote(
+        `Ready to upload: ${fileSize(original.size)} photo reduced to ${fileSize(ready.size)}.`,
+      );
+    } catch (err) {
+      if (input) input.value = "";
+      setImageNote(err.message);
+    } finally {
+      setImageBusy(false);
+    }
   }
   async function submit(e) {
     e.preventDefault();
@@ -140,6 +174,77 @@ export default function ProjectForm() {
             </div>
             <LoadState state={types} />
           </section>
+          <section className="panel stack">
+            <h2>Reference image</h2>
+            <p className="muted text-sm">
+              Optional. A photo that helps staff recognise the project (for
+              example a frame from the video). Any size: it is shrunk before
+              upload.
+            </p>
+            <div className="image-picker">
+              {preview ? (
+                <div className="current-image">
+                  <img
+                    className="image-preview"
+                    src={preview}
+                    alt="New reference image"
+                  />
+                  <span className="muted text-sm">
+                    New image — saved when you press “Save project”
+                  </span>
+                </div>
+              ) : (
+                form.has_thumbnail && (
+                  <div className="current-image">
+                    <Thumbnail project={form} />
+                    <span className="muted text-sm">Current image</span>
+                  </div>
+                )
+              )}
+              <label
+                className={"image-drop" + (dragging ? " dragging" : "")}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  const dropped = e.dataTransfer.files[0];
+                  if (dropped) chooseImage(dropped);
+                }}
+              >
+                <input
+                  className="visually-hidden"
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) =>
+                    e.target.files[0] &&
+                    chooseImage(e.target.files[0], e.target)
+                  }
+                />
+                <ImagePlus size={30} aria-hidden="true" />
+                <strong>
+                  {preview || form.has_thumbnail
+                    ? "Choose a different photo"
+                    : "Choose a photo"}
+                </strong>
+                <span className="muted text-sm">
+                  or drag it here · JPG, PNG or WebP
+                </span>
+              </label>
+            </div>
+            {imageBusy && <p className="muted loading">Preparing image…</p>}
+            {imageNote && (
+              <p
+                className={file ? "muted text-sm" : "text-sm field-error"}
+                role="status"
+              >
+                {imageNote}
+              </p>
+            )}
+          </section>
           <section className="panel">
             <h2>Physical locations</h2>
             <p className="muted text-sm mb-5">
@@ -214,17 +319,7 @@ export default function ProjectForm() {
             )}
           </section>
           <section className="panel stack">
-            <h2>Reference & details</h2>
-            <Field
-              label="Reference image (optional)"
-              hint="JPEG, PNG or WebP. Maximum 2 MB and 20 megapixels. Images are resized and metadata removed."
-            >
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => setFile(e.target.files[0] || null)}
-              />
-            </Field>
+            <h2>Details</h2>
             <div>
               <p className="field-label">Tags</p>
               <LoadState state={tags} />
@@ -265,7 +360,10 @@ export default function ProjectForm() {
           </section>
           {error && <Message error>{error}</Message>}
           <div className="flex gap-3 flex-wrap">
-            <button className="button" disabled={busy || !devices.data?.length}>
+            <button
+              className="button"
+              disabled={busy || imageBusy || !devices.data?.length}
+            >
               {busy ? "Saving…" : "Save project"}
             </button>
             <Link
