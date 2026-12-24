@@ -6,7 +6,7 @@ import { rateLimit } from "express-rate-limit";
 import { pool } from "../config/db.js";
 import { env } from "../config/env.js";
 import { authenticate } from "../middleware/auth.js";
-import { loginSchema } from "../utils/validation.js";
+import { loginSchema, forgotPasswordSchema } from "../utils/validation.js";
 import { assert } from "../utils/errors.js";
 const router = Router();
 const dummyHash = await bcrypt.hash(randomUUID(), 12);
@@ -49,6 +49,29 @@ router.post(
     res.json({
       token,
       user: { id: u.id, name: u.name, email: u.email, role: u.role },
+    });
+  },
+);
+router.post(
+  "/forgot-password",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { message: "Too many requests. Try again in 15 minutes." },
+  }),
+  async (req, res) => {
+    const { email } = forgotPasswordSchema.parse(req.body);
+    // Repeat requests keep one row. Unknown, inactive and admin emails add nothing.
+    await pool.execute(
+      "INSERT IGNORE INTO password_reset_requests(user_id) SELECT id FROM users WHERE email=? AND is_active=1 AND role IN ('cinematographer','editor')",
+      [email],
+    );
+    // Same answer every time, so this can't be used to discover accounts.
+    res.json({
+      message:
+        "If that is an active staff account, your administrator will see the request.",
     });
   },
 );

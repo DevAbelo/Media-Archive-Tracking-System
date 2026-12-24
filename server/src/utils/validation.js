@@ -103,6 +103,7 @@ export const loginSchema = z.object({
     .transform((s) => s.toLowerCase()),
   password: z.string().min(1).max(200),
 });
+export const forgotPasswordSchema = loginSchema.pick({ email: true });
 export const labelSchema = z.object({ name: text(80) });
 export const filterSchema = z
   .object({

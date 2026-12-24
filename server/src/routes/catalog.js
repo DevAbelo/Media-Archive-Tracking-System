@@ -52,7 +52,8 @@ export const users = Router();
 users.use(admin);
 users.get("/", async (req, res) => {
   const [rows] = await pool.query(
-    "SELECT id,name,email,role,is_active,created_at FROM users ORDER BY name",
+    `SELECT u.id,u.name,u.email,u.role,u.is_active,u.created_at,r.requested_at reset_requested_at
+ FROM users u LEFT JOIN password_reset_requests r ON r.user_id=u.id ORDER BY u.name`,
   );
   res.json(rows);
 });
@@ -83,9 +84,21 @@ users.put("/:id", async (req, res) => {
     assert(r.affectedRows, 404, "User not found.");
     if (hash || !u.is_active)
       await db.execute("DELETE FROM auth_sessions WHERE user_id=?", [id]);
+    if (hash || !u.is_active || u.role === "admin")
+      await db.execute("DELETE FROM password_reset_requests WHERE user_id=?", [
+        id,
+      ]);
   });
   res.json({ message: "User updated." });
 });
+
+users.delete("/:id/reset-request", async (req, res) => {
+  await pool.execute("DELETE FROM password_reset_requests WHERE user_id=?", [
+    parseId(req.params.id),
+  ]);
+  res.status(204).end();
+});
+
 export function labels(table) {
   // Table name comes only from these internal route registrations, never user input.
   const router = Router();
