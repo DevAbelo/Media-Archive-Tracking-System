@@ -2,6 +2,7 @@ import { z } from "zod";
 const id = z.coerce.number().int().positive().max(2147483647);
 const text = (max) => z.string().trim().min(1).max(max);
 const optional = (max) => z.string().trim().max(max).default("");
+
 export const password = z
   .string()
   .min(12)
@@ -72,30 +73,54 @@ export const projectSchema = z
         path: ["locations"],
       });
   });
-export const deviceSchema = z
-  .object({
-    name: text(80),
-    type: z.enum(["HDD", "SSD"]),
-    capacity: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    used_space: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-    status: z.enum(["active", "inactive", "maintenance"]),
-    serial_number: optional(120),
-    notes: optional(2000),
-  })
-  .refine((d) => d.used_space <= d.capacity, {
+
+const deviceFieldsSchema = z.object({
+  name: text(80),
+  type: z.enum(["HDD", "SSD"]),
+  capacity: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  used_space: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  status: z.enum(["active", "inactive", "maintenance"]),
+  serial_number: optional(120),
+  notes: optional(2000),
+});
+
+export const deviceSchema = deviceFieldsSchema.refine(
+  (d) => d.used_space <= d.capacity,
+  {
     message: "Used space cannot exceed capacity.",
     path: ["used_space"],
+  },
+);
+
+export const deviceUpdateSchema = deviceFieldsSchema
+  .partial()
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Provide at least one attribute to update.",
   });
-export const userSchema = z.object({
+
+const userFieldsSchema = z.object({
   name: text(100),
   email: z
     .email()
     .max(190)
     .transform((s) => s.toLowerCase()),
   role: z.enum(["admin", "cinematographer", "editor"]),
-  is_active: z.boolean().default(true),
+  is_active: z.boolean(),
   password: password.optional(),
 });
+
+export const userSchema = userFieldsSchema.extend({
+  is_active: z.boolean().default(true),
+});
+
+export const userUpdateSchema = userFieldsSchema
+  .partial()
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Provide at least one attribute to update.",
+  });
+
 export const loginSchema = z.object({
   email: z
     .email()

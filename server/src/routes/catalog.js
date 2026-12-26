@@ -5,7 +5,9 @@ import { prisma } from "../config/prisma.js";
 import { admin } from "../middleware/auth.js";
 import {
   deviceSchema,
+  deviceUpdateSchema,
   userSchema,
+  userUpdateSchema,
   labelSchema,
   parseId,
 } from "../utils/validation.js";
@@ -89,27 +91,53 @@ devices.post("/", admin, async (req, res) => {
   res.status(201).json({ id: device.id });
 });
 
-devices.put("/:id", admin, async (req, res) => {
+async function updateDevice(req, res) {
   const id = parseId(req.params.id);
-  const data = deviceSchema.parse(req.body);
+  const data = deviceUpdateSchema.parse(req.body);
 
-  const result = await prisma.storageDevice.updateMany({
+  const existing = await prisma.storageDevice.findUnique({
+    where: { id },
+  });
+
+  assert(existing, 404, "Drive not found.");
+
+  // Preserve existing values when attributes are omitted.
+  const capacity =
+    data.capacity !== undefined ? BigInt(data.capacity) : existing.capacity;
+
+  const usedSpace =
+    data.used_space !== undefined
+      ? BigInt(data.used_space)
+      : existing.usedSpace;
+
+  assert(capacity > 0n, 400, "Capacity must be greater than zero.");
+
+  assert(usedSpace >= 0n, 400, "Used space cannot be negative.");
+
+  assert(usedSpace <= capacity, 400, "Used space cannot exceed capacity.");
+
+  const updated = await prisma.storageDevice.update({
     where: { id },
     data: {
-      name: data.name,
-      type: data.type,
-      capacity: BigInt(data.capacity),
-      usedSpace: BigInt(data.used_space),
-      status: data.status,
-      serialNumber: data.serial_number,
-      notes: data.notes,
+      ...(data.name !== undefined && { name: data.name }),
+      ...(data.type !== undefined && { type: data.type }),
+      ...(data.capacity !== undefined && { capacity }),
+      ...(data.used_space !== undefined && { usedSpace }),
+      ...(data.status !== undefined && { status: data.status }),
+      ...(data.serial_number !== undefined && {
+        serialNumber: data.serial_number,
+      }),
+      ...(data.notes !== undefined && { notes: data.notes }),
     },
   });
 
-  assert(result.count > 0, 404, "Drive not found.");
+  res.json({
+    message: "Drive updated.",
+    device: serializeDevice(updated),
+  });
+}
 
-  res.json({ message: "Drive updated." });
-});
+devices.patch("/:id", admin, updateDevice);
 
 devices.delete("/:id", admin, async (req, res) => {
   const result = await prisma.storageDevice.deleteMany({
@@ -168,46 +196,65 @@ users.post("/", async (req, res) => {
   res.status(201).json({ id: user.id });
 });
 
-users.put("/:id", async (req, res) => {
+async function updateUser(req, res) {
   const id = parseId(req.params.id);
-  const data = userSchema.parse(req.body);
-
-  assert(
-    id !== req.user.id || (data.role === "admin" && data.is_active),
-    400,
-    "You cannot deactivate or demote your own administrator account.",
-  );
-
-  const passwordHash = data.password
-    ? await bcrypt.hash(data.password, 12)
-    : undefined;
+  const data = userUpdateSchema.parse(req.body);
 
   const existing = await prisma.user.findUnique({
     where: { id },
-    select: { id: true },
   });
 
   assert(existing, 404, "User not found.");
 
+  const nextRole = data.role ?? existing.role;
+  const nextIsActive = data.is_active ?? existing.isActive;
+
+  // Prevent an administrator from disabling or demoting
+  // their own account.
+  assert(
+    id !== req.user.id || (nextRole === "admin" && nextIsActive),
+    400,
+    "You cannot deactivate or demote your own administrator account.",
+  );
+
+  const passwordHash =
+    data.password !== undefined
+      ? await bcrypt.hash(data.password, 12)
+      : undefined;
+
+  const updateData = {
+    ...(data.name !== undefined && { name: data.name }),
+    ...(data.email !== undefined && { email: data.email }),
+    ...(data.role !== undefined && { role: data.role }),
+    ...(data.is_active !== undefined && {
+      isActive: data.is_active,
+    }),
+    ...(passwordHash !== undefined && { passwordHash }),
+  };
+
   await prisma.$transaction(async (tx) => {
     await tx.user.update({
       where: { id },
-      data: {
-        name: data.name,
-        email: data.email,
-        role: data.role,
-        isActive: data.is_active,
-        ...(passwordHash ? { passwordHash } : {}),
-      },
+      data: updateData,
     });
 
-    if (passwordHash || !data.is_active) {
+    // Revoke sessions when the password changes or the
+    // account is deactivated.
+    if (
+      passwordHash !== undefined ||
+      (data.is_active !== undefined && !data.is_active)
+    ) {
       await tx.authSession.deleteMany({
         where: { userId: id },
       });
     }
 
-    if (passwordHash || !data.is_active || data.role === "admin") {
+    // Remove pending password-reset requests when appropriate.
+    if (
+      passwordHash !== undefined ||
+      (data.is_active !== undefined && !data.is_active) ||
+      nextRole === "admin"
+    ) {
       await tx.passwordResetRequest.deleteMany({
         where: { userId: id },
       });
@@ -215,7 +262,9 @@ users.put("/:id", async (req, res) => {
   });
 
   res.json({ message: "User updated." });
-});
+}
+
+users.patch("/:id", updateUser);
 
 users.delete("/:id/reset-request", async (req, res) => {
   await prisma.passwordResetRequest.deleteMany({
