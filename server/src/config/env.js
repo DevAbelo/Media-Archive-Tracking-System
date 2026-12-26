@@ -16,11 +16,15 @@ export const env = {
     process.env.UPLOAD_DIR || "uploads/thumbnails",
   ),
 };
+
 export function validateEnv() {
-  if (env.jwtSecret.length < 48)
+  if (env.jwtSecret.length < 48) {
     throw new Error(
       "Set JWT_SECRET to a random value of at least 48 characters in server/.env.",
     );
-  if (!process.env.DB_NAME || !process.env.DB_USER)
-    throw new Error("Set DB_NAME and DB_USER in server/.env.");
+  }
+
+  if (!process.env.DATABASE_URL) {
+    throw new Error("Set DATABASE_URL in server/.env.");
+  }
 }
