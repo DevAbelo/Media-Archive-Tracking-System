@@ -31,47 +31,75 @@ export const locationSchema = z.object({
   folder_path: relativePath,
   copy_type: z.enum(["primary", "backup"]),
 });
-export const projectSchema = z
-  .object({
-    client_name: optional(150),
-    event_name: text(200),
-    event_type_id: id,
-    event_date: z
-      .union([date, z.literal(""), z.null()])
-      .transform((s) => s || null),
-    description: optional(2000),
-    notes: optional(5000),
-    tag_ids: z
-      .array(id)
-      .max(30)
-      .default([])
-      .transform((a) => [...new Set(a)]),
-    locations: z.array(locationSchema).min(1).max(2),
-  })
-  .superRefine((p, ctx) => {
-    if (p.locations.filter((l) => l.copy_type === "primary").length !== 1)
+
+const projectFieldsSchema = z.object({
+  client_name: optional(150),
+  event_name: text(200),
+  event_type_id: id,
+  event_date: z
+    .union([date, z.literal(""), z.null()])
+    .transform((s) => s || null),
+  description: optional(2000),
+  notes: optional(5000),
+  tag_ids: z
+    .array(id)
+    .max(30)
+    .default([])
+    .transform((a) => [...new Set(a)]),
+  locations: z.array(locationSchema).min(1).max(2),
+});
+
+function validateProjectLocations(p, ctx) {
+  if (p.locations.filter((l) => l.copy_type === "primary").length !== 1) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Exactly one primary location is required.",
+      path: ["locations"],
+    });
+  }
+
+  if (
+    new Set(p.locations.map((l) => l.copy_type)).size !== p.locations.length
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Only one copy of each type is allowed.",
+      path: ["locations"],
+    });
+  }
+
+  if (
+    new Set(p.locations.map((l) => l.storage_device_id)).size !==
+    p.locations.length
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Backup must use a different drive.",
+      path: ["locations"],
+    });
+  }
+}
+
+export const projectSchema = projectFieldsSchema.superRefine(
+  validateProjectLocations,
+);
+
+export const projectUpdateSchema = projectFieldsSchema
+  .partial()
+  .strict()
+  .superRefine((data, ctx) => {
+    if (Object.keys(data).length === 0) {
       ctx.addIssue({
         code: "custom",
-        message: "Exactly one primary location is required.",
-        path: ["locations"],
+        message: "Provide at least one attribute to update.",
       });
-    if (
-      new Set(p.locations.map((l) => l.copy_type)).size !== p.locations.length
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: "Only one copy of each type is allowed.",
-        path: ["locations"],
-      });
-    if (
-      new Set(p.locations.map((l) => l.storage_device_id)).size !==
-      p.locations.length
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: "Backup must use a different drive.",
-        path: ["locations"],
-      });
+    }
+
+    // Only validate location rules when locations are supplied.
+    // Omitted locations remain unchanged.
+    if (data.locations !== undefined) {
+      validateProjectLocations(data, ctx);
+    }
   });
 
 const deviceFieldsSchema = z.object({
