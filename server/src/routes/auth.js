@@ -3,13 +3,20 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { randomUUID } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
-import { pool } from "../config/db.js";
+
+import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { authenticate } from "../middleware/auth.js";
 import { loginSchema, forgotPasswordSchema } from "../utils/validation.js";
 import { assert } from "../utils/errors.js";
+
 const router = Router();
+
+const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
+const SESSION_DURATION_SECONDS = 8 * 60 * 60;
+
 const dummyHash = await bcrypt.hash(randomUUID(), 12);
+
 router.post(
   "/login",
   rateLimit({
@@ -17,41 +24,64 @@ router.post(
     limit: 20,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    message: { message: "Too many login attempts. Try again in 15 minutes." },
+    message: {
+      message: "Too many login attempts. Try again in 15 minutes.",
+    },
   }),
   async (req, res) => {
     const data = loginSchema.parse(req.body);
-    const [rows] = await pool.execute("SELECT * FROM users WHERE email=?", [
-      data.email,
-    ]);
-    const u = rows[0];
+
+    const user = await prisma.user.findUnique({
+      where: { email: data.email },
+    });
+
     const valid = await bcrypt.compare(
       data.password,
-      u?.password_hash || dummyHash,
+      user?.passwordHash || dummyHash,
     );
-    assert(valid && u?.is_active, 401, "Incorrect email or password.");
-    const jti = randomUUID();
-    await pool.execute(
-      "DELETE FROM auth_sessions WHERE expires_at<=UTC_TIMESTAMP()",
-    );
-    await pool.execute(
-      "INSERT INTO auth_sessions(id,user_id,expires_at) VALUES (?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 8 HOUR))",
-      [jti, u.id],
-    );
+
+    assert(valid && user?.isActive, 401, "Incorrect email or password.");
+
+    const sessionId = randomUUID();
+    const now = Date.now();
+
+    await prisma.$transaction(async (tx) => {
+      await tx.authSession.deleteMany({
+        where: {
+          expiresAt: { lte: new Date(now) },
+        },
+      });
+
+      await tx.authSession.create({
+        data: {
+          id: sessionId,
+          userId: user.id,
+          expiresAt: new Date(now + SESSION_DURATION_MS),
+        },
+      });
+    });
+
     const token = jwt.sign({}, env.jwtSecret, {
       algorithm: "HS256",
-      subject: String(u.id),
-      jwtid: jti,
-      expiresIn: "8h",
+      subject: String(user.id),
+      jwtid: sessionId,
+      expiresIn: SESSION_DURATION_SECONDS,
       issuer: "media-archive",
       audience: "media-archive-web",
     });
+
     res.json({
       token,
-      user: { id: u.id, name: u.name, email: u.email, role: u.role },
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
     });
   },
 );
+
 router.post(
   "/forgot-password",
   rateLimit({
@@ -59,25 +89,49 @@ router.post(
     limit: 5,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    message: { message: "Too many requests. Try again in 15 minutes." },
+    message: {
+      message: "Too many requests. Try again in 15 minutes.",
+    },
   }),
   async (req, res) => {
     const { email } = forgotPasswordSchema.parse(req.body);
-    // Repeat requests keep one row. Unknown, inactive and admin emails add nothing.
-    await pool.execute(
-      "INSERT IGNORE INTO password_reset_requests(user_id) SELECT id FROM users WHERE email=? AND is_active=1 AND role IN ('cinematographer','editor')",
-      [email],
-    );
-    // Same answer every time, so this can't be used to discover accounts.
+
+    const user = await prisma.user.findFirst({
+      where: {
+        email,
+        isActive: true,
+        role: {
+          in: ["cinematographer", "editor"],
+        },
+      },
+      select: { id: true },
+    });
+
+    if (user) {
+      await prisma.passwordResetRequest.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id },
+        update: {},
+      });
+    }
+
     res.json({
       message:
         "If that is an active staff account, your administrator will see the request.",
     });
   },
 );
-router.get("/me", authenticate, (req, res) => res.json(req.user));
+
+router.get("/me", authenticate, (req, res) => {
+  res.json(req.user);
+});
+
 router.post("/logout", authenticate, async (req, res) => {
-  await pool.execute("DELETE FROM auth_sessions WHERE id=?", [req.sessionId]);
+  await prisma.authSession.deleteMany({
+    where: { id: req.sessionId },
+  });
+
   res.status(204).end();
 });
+
 export default router;
