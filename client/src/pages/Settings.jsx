@@ -4,6 +4,8 @@ import { api, errorMessage } from "../services/api";
 import { PageHead, Field, Message, useLoad, LoadState } from "../components/UI";
 import { usePreferences } from "../context/PreferencesContext";
 import { formatDate, todayIso } from "../lib/calendar";
+import PasswordField from "../components/PasswordField";
+
 export function Preferences() {
   const { calendar, setCalendar, saved } = usePreferences();
   const today = todayIso();
@@ -165,6 +167,18 @@ export function Users() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const state = useLoad("/users", version);
+  const requests = state.data?.filter((u) => u.reset_requested_at) || [];
+  const edit = (u) => setForm({ ...u, is_active: !!u.is_active, password: "" });
+  async function dismiss(u) {
+    if (!window.confirm(`Dismiss the password request from ${u.name}?`)) return;
+    setError("");
+    try {
+      await api.delete(`/users/${u.id}/reset-request`);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
   async function save(e) {
     e.preventDefault();
     setBusy(true);
@@ -205,6 +219,33 @@ export function Users() {
         }
       />
       {error && <Message error>{error}</Message>}
+      {requests.length > 0 && (
+        <section className="panel mb-6">
+          <h2>Password requests</h2>
+          <p className="muted text-sm mb-3">
+            Confirm with the person before assigning a password. Anyone who
+            knows their email can send a request.
+          </p>
+          {requests.map((u) => (
+            <div className="list-row" key={u.id}>
+              <span>
+                {u.name} ({u.email})
+              </span>
+              <div className="flex gap-3">
+                <button className="text-button" onClick={() => edit(u)}>
+                  Assign password
+                </button>
+                <button
+                  className="text-button danger"
+                  onClick={() => dismiss(u)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
       {form && (
         <form className="panel stack mb-6" onSubmit={save}>
           <h2>{form.id ? "Edit user" : "Create user"}</h2>
@@ -212,25 +253,28 @@ export function Users() {
             {[
               ["name", "Name", "text"],
               ["email", "Email", "email"],
-              [
-                "password",
-                form.id
-                  ? "New password (leave blank to keep)"
-                  : "Password (12+ characters)",
-                "password",
-              ],
             ].map(([key, label, type]) => (
               <Field label={label} key={key}>
                 <input
                   type={type}
-                  required={key !== "password" || !form.id}
-                  minLength={key === "password" ? 12 : undefined}
-                  autoComplete={key === "password" ? "new-password" : "off"}
+                  required
+                  autoComplete="off"
                   value={form[key]}
                   onChange={(e) => setForm({ ...form, [key]: e.target.value })}
                 />
               </Field>
             ))}
+            <PasswordField
+              key={form.id || "new"}
+              label={
+                form.id
+                  ? "New password (leave blank to keep)"
+                  : "Password (12+ characters)"
+              }
+              required={!form.id}
+              value={form.password}
+              onChange={(password) => setForm((f) => ({ ...f, password }))}
+            />
             <Field label="Role">
               <select
                 value={form.role}
@@ -294,12 +338,7 @@ export function Users() {
                   </span>
                 </td>
                 <td>
-                  <button
-                    className="text-button"
-                    onClick={() =>
-                      setForm({ ...u, is_active: !!u.is_active, password: "" })
-                    }
-                  >
+                  <button className="text-button" onClick={() => edit(u)}>
                     Edit
                   </button>
                 </td>

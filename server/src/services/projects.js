@@ -1,111 +1,366 @@
-import { pool } from "../config/db.js";
+import { prisma } from "../config/prisma.js";
 import { assert } from "../utils/errors.js";
-export async function getProject(id, db = pool) {
-  const [rows] = await db.execute(
-    `SELECT p.*,e.name event_type,u.name creator_name FROM projects p
- JOIN event_types e ON e.id=p.event_type_id JOIN users u ON u.id=p.created_by WHERE p.id=?`,
-    [id],
-  );
-  assert(rows[0], 404, "Project not found.");
-  return (await hydrate(rows, db))[0];
-}
-export async function hydrate(rows, db = pool) {
-  if (!rows.length) return [];
-  const ids = rows.map((r) => r.id),
-    marks = ids.map(() => "?").join(",");
-  const [locations] = await db.execute(
-    `SELECT l.*,d.name device_name,d.type device_type,d.status device_status FROM project_locations l JOIN storage_devices d ON d.id=l.storage_device_id WHERE l.project_id IN (${marks}) ORDER BY l.copy_type`,
-    ids,
-  );
-  const [tags] = await db.execute(
-    `SELECT pt.project_id,t.id,t.name FROM project_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.project_id IN (${marks})`,
-    ids,
-  );
-  return rows.map((p) => ({
-    ...p,
-    has_thumbnail: !!p.thumbnail_path,
-    thumbnail_path: undefined,
-    locations: locations.filter((l) => l.project_id === p.id),
-    tags: tags.filter((t) => t.project_id === p.id),
-  }));
-}
-export async function saveRelations(db, id, p) {
-  const [types] = await db.execute("SELECT id FROM event_types WHERE id=?", [
-    p.event_type_id,
-  ]);
-  assert(types.length, 400, "Choose an existing event type.");
-  for (const l of p.locations) {
-    const [d] = await db.execute("SELECT id FROM storage_devices WHERE id=?", [
-      l.storage_device_id,
-    ]);
-    assert(d.length, 400, "Choose an existing drive.");
-  }
-  if (p.tag_ids.length) {
-    const [tags] = await db.query("SELECT id FROM tags WHERE id IN (?)", [
-      p.tag_ids,
-    ]);
-    assert(tags.length === p.tag_ids.length, 400, "Choose existing tags.");
-  }
-  await db.execute("DELETE FROM project_locations WHERE project_id=?", [id]);
-  for (const l of p.locations)
-    await db.execute(
-      "INSERT INTO project_locations(project_id,storage_device_id,folder_path,copy_type) VALUES (?,?,?,?)",
-      [id, l.storage_device_id, l.folder_path, l.copy_type],
-    );
-  await db.execute("DELETE FROM project_tags WHERE project_id=?", [id]);
-  for (const tag of p.tag_ids)
-    await db.execute(
-      "INSERT INTO project_tags(project_id,tag_id) VALUES (?,?)",
-      [id, tag],
-    );
-}
-export function searchWhere(f) {
-  const conditions = [],
-    values = [];
-  if (f.q) {
-    const q = "%" + f.q.replace(/[!%_]/g, "!$&") + "%";
-    conditions.push(
-      `(p.client_name LIKE ? ESCAPE '!' OR p.event_name LIKE ? ESCAPE '!' OR e.name LIKE ? ESCAPE '!' OR CAST(p.event_date AS CHAR) LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM project_locations l JOIN storage_devices d ON d.id=l.storage_device_id WHERE l.project_id=p.id AND (d.name LIKE ? ESCAPE '!' OR l.folder_path LIKE ? ESCAPE '!')) OR EXISTS (SELECT 1 FROM project_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.project_id=p.id AND t.name LIKE ? ESCAPE '!'))`,
-    );
-    values.push(...Array(7).fill(q));
-  }
-  if (f.event_type_id) {
-    conditions.push("p.event_type_id=?");
-    values.push(f.event_type_id);
-  }
-  if (f.from) {
-    conditions.push("p.event_date>=?");
-    values.push(f.from);
-  }
-  if (f.to) {
-    conditions.push("p.event_date<=?");
-    values.push(f.to);
-  }
-  if (f.tag_id) {
-    conditions.push(
-      "EXISTS (SELECT 1 FROM project_tags pt WHERE pt.project_id=p.id AND pt.tag_id=?)",
-    );
-    values.push(f.tag_id);
-  }
-  const loc = [];
-  if (f.storage_device_id) {
-    loc.push("d.id=?");
-    values.push(f.storage_device_id);
-  }
-  if (f.type) {
-    loc.push("d.type=?");
-    values.push(f.type);
-  }
-  if (f.status) {
-    loc.push("d.status=?");
-    values.push(f.status);
-  }
-  if (loc.length)
-    conditions.push(
-      `EXISTS (SELECT 1 FROM project_locations l JOIN storage_devices d ON d.id=l.storage_device_id WHERE l.project_id=p.id AND ${loc.join(" AND ")})`,
-    );
+
+const projectInclude = {
+  eventType: {
+    select: { name: true },
+  },
+  creator: {
+    select: { name: true },
+  },
+  locations: {
+    include: {
+      storageDevice: {
+        select: {
+          name: true,
+          type: true,
+          status: true,
+        },
+      },
+    },
+    orderBy: {
+      copyType: "asc",
+    },
+  },
+  tags: {
+    include: {
+      tag: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+    },
+    orderBy: {
+      tagId: "asc",
+    },
+  },
+};
+
+function serializeProject(project) {
   return {
-    sql: conditions.length ? " WHERE " + conditions.join(" AND ") : "",
-    values,
+    id: project.id,
+    client_name: project.clientName,
+    event_name: project.eventName,
+    event_type_id: project.eventTypeId,
+    event_date: project.eventDate
+      ? project.eventDate.toISOString().slice(0, 10)
+      : null,
+    description: project.description,
+    notes: project.notes,
+    created_by: project.createdBy,
+    created_at: project.createdAt,
+    updated_at: project.updatedAt,
+    event_type: project.eventType.name,
+    creator_name: project.creator.name,
+    has_thumbnail: Boolean(project.thumbnailPath),
+    locations: project.locations.map((location) => ({
+      id: location.id,
+      project_id: location.projectId,
+      storage_device_id: location.storageDeviceId,
+      folder_path: location.folderPath,
+      copy_type: location.copyType,
+      device_name: location.storageDevice.name,
+      device_type: location.storageDevice.type,
+      device_status: location.storageDevice.status,
+    })),
+    tags: project.tags.map(({ tag }) => ({
+      project_id: project.id,
+      id: tag.id,
+      name: tag.name,
+    })),
   };
+}
+
+export async function getProject(id, db = prisma) {
+  const project = await db.project.findUnique({
+    where: { id },
+    include: projectInclude,
+  });
+
+  assert(project, 404, "Project not found.");
+
+  return serializeProject(project);
+}
+
+export async function hydrate(rows, db = prisma) {
+  if (!rows.length) return [];
+
+  const projects = await db.project.findMany({
+    where: {
+      id: { in: rows.map((row) => row.id) },
+    },
+    include: projectInclude,
+  });
+
+  const byId = new Map(
+    projects.map((project) => [project.id, serializeProject(project)]),
+  );
+
+  // Preserve the original query's ordering.
+  return rows.map((row) => byId.get(row.id)).filter(Boolean);
+}
+
+export async function saveRelations(db, projectId, project) {
+  // Validate and update the event type only when supplied.
+  if (project.event_type_id !== undefined) {
+    const eventType = await db.eventType.findUnique({
+      where: { id: project.event_type_id },
+      select: { id: true },
+    });
+
+    assert(eventType, 400, "Choose an existing event type.");
+  }
+
+  // Update locations only when the request includes locations.
+  if (project.locations !== undefined) {
+    if (project.locations.length) {
+      const deviceIds = [
+        ...new Set(
+          project.locations.map((location) => location.storage_device_id),
+        ),
+      ];
+
+      const devices = await db.storageDevice.findMany({
+        where: { id: { in: deviceIds } },
+        select: { id: true },
+      });
+
+      assert(
+        devices.length === deviceIds.length,
+        400,
+        "Choose an existing drive.",
+      );
+    }
+
+    await db.projectLocation.deleteMany({
+      where: { projectId },
+    });
+
+    await db.projectLocation.createMany({
+      data: project.locations.map((location) => ({
+        projectId,
+        storageDeviceId: location.storage_device_id,
+        folderPath: location.folder_path,
+        copyType: location.copy_type,
+      })),
+    });
+  }
+
+  // Update tags only when the request includes tag_ids.
+  if (project.tag_ids !== undefined) {
+    if (project.tag_ids.length) {
+      const tags = await db.tag.findMany({
+        where: { id: { in: project.tag_ids } },
+        select: { id: true },
+      });
+
+      assert(
+        tags.length === project.tag_ids.length,
+        400,
+        "Choose existing tags.",
+      );
+    }
+
+    await db.projectTag.deleteMany({
+      where: { projectId },
+    });
+
+    if (project.tag_ids.length) {
+      await db.projectTag.createMany({
+        data: project.tag_ids.map((tagId) => ({
+          projectId,
+          tagId,
+        })),
+      });
+    }
+  }
+}
+
+function validDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+    ? date
+    : null;
+}
+
+function dateSearchRange(value) {
+  if (/^\d{4}$/.test(value)) {
+    const year = Number(value);
+
+    return {
+      gte: new Date(Date.UTC(year, 0, 1)),
+      lt: new Date(Date.UTC(year + 1, 0, 1)),
+    };
+  }
+
+  if (/^\d{4}-\d{2}$/.test(value)) {
+    const [year, month] = value.split("-").map(Number);
+
+    if (month >= 1 && month <= 12) {
+      return {
+        gte: new Date(Date.UTC(year, month - 1, 1)),
+        lt: new Date(Date.UTC(year, month, 1)),
+      };
+    }
+  }
+
+  const exact = validDate(value);
+
+  return exact
+    ? {
+        gte: exact,
+        lt: new Date(exact.getTime() + 86400000),
+      }
+    : null;
+}
+
+export function searchWhere(filters) {
+  const AND = [];
+
+  if (filters.q) {
+    const q = filters.q;
+
+    const OR = [
+      {
+        clientName: {
+          contains: q,
+          mode: "insensitive",
+        },
+      },
+      {
+        eventName: {
+          contains: q,
+          mode: "insensitive",
+        },
+      },
+      {
+        eventType: {
+          is: {
+            name: {
+              contains: q,
+              mode: "insensitive",
+            },
+          },
+        },
+      },
+      {
+        locations: {
+          some: {
+            OR: [
+              {
+                folderPath: {
+                  contains: q,
+                  mode: "insensitive",
+                },
+              },
+              {
+                storageDevice: {
+                  is: {
+                    name: {
+                      contains: q,
+                      mode: "insensitive",
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+      {
+        tags: {
+          some: {
+            tag: {
+              is: {
+                name: {
+                  contains: q,
+                  mode: "insensitive",
+                },
+              },
+            },
+          },
+        },
+      },
+    ];
+
+    // Preserve exact date searching when the query is a valid date.
+    const dateRange = dateSearchRange(q);
+
+    if (dateRange) {
+      OR.push({ eventDate: dateRange });
+    }
+
+    AND.push({ OR });
+  }
+
+  if (filters.event_type_id) {
+    AND.push({
+      eventTypeId: filters.event_type_id,
+    });
+  }
+
+  if (filters.from || filters.to) {
+    const eventDate = {};
+
+    if (filters.from) {
+      eventDate.gte = new Date(`${filters.from}T00:00:00.000Z`);
+    }
+
+    if (filters.to) {
+      const end = new Date(`${filters.to}T00:00:00.000Z`);
+
+      end.setUTCDate(end.getUTCDate() + 1);
+
+      eventDate.lt = end;
+    }
+
+    AND.push({ eventDate });
+  }
+
+  if (filters.tag_id) {
+    AND.push({
+      tags: {
+        some: {
+          tagId: filters.tag_id,
+        },
+      },
+    });
+  }
+
+  const locationWhere = {};
+
+  if (filters.storage_device_id) {
+    locationWhere.storageDeviceId = filters.storage_device_id;
+  }
+
+  const deviceWhere = {};
+
+  if (filters.type) {
+    deviceWhere.type = filters.type;
+  }
+
+  if (filters.status) {
+    deviceWhere.status = filters.status;
+  }
+
+  if (Object.keys(deviceWhere).length) {
+    locationWhere.storageDevice = {
+      is: deviceWhere,
+    };
+  }
+
+  if (Object.keys(locationWhere).length) {
+    AND.push({
+      locations: {
+        some: locationWhere,
+      },
+    });
+  }
+
+  return AND.length ? { AND } : {};
 }

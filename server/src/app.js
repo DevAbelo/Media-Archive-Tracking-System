@@ -5,7 +5,7 @@ import { rateLimit } from "express-rate-limit";
 import { ZodError } from "zod";
 import multer from "multer";
 import { env } from "./config/env.js";
-import { pool } from "./config/db.js";
+import { prisma } from "./config/prisma.js";
 import { authenticate } from "./middleware/auth.js";
 import auth from "./routes/auth.js";
 import projects from "./routes/projects.js";
@@ -40,63 +40,135 @@ app.use("/api/storage-devices", devices);
 app.use("/api/users", users);
 app.use("/api/tags", labels("tags"));
 app.use("/api/event-types", labels("event_types"));
+
 app.get("/api/dashboard", async (req, res) => {
-  const [stats] =
-    await pool.query(`SELECT (SELECT COUNT(*) FROM projects) total_projects,
- (SELECT COUNT(*) FROM projects WHERE created_at>=DATE_FORMAT(UTC_TIMESTAMP(),'%Y-%m-01')) projects_this_month,
- (SELECT COUNT(*) FROM storage_devices) total_devices,
- (SELECT COUNT(*) FROM storage_devices WHERE type='HDD') total_hdds,
- (SELECT COUNT(*) FROM storage_devices WHERE type='SSD') total_ssds,
- (SELECT COUNT(*) FROM users WHERE is_active=1) active_users,
- (SELECT COALESCE(SUM(capacity),0) FROM storage_devices) total_capacity,
- (SELECT COALESCE(SUM(used_space),0) FROM storage_devices) total_used`);
-  const [recentDevices] = await pool.query(
-    "SELECT id,name,type,created_at FROM storage_devices ORDER BY created_at DESC,id DESC LIMIT 5",
+  const now = new Date();
+
+  const monthStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
   );
-  if (req.user.role !== "admin") delete stats[0].active_users;
-  res.json({ ...stats[0], recent_devices: recentDevices });
+
+  const [
+    totalProjects,
+    projectsThisMonth,
+    totalDevices,
+    totalHdds,
+    totalSsds,
+    activeUsers,
+    capacityTotals,
+    recentDevices,
+  ] = await Promise.all([
+    prisma.project.count(),
+
+    prisma.project.count({
+      where: {
+        createdAt: { gte: monthStart },
+      },
+    }),
+
+    prisma.storageDevice.count(),
+
+    prisma.storageDevice.count({
+      where: { type: "HDD" },
+    }),
+
+    prisma.storageDevice.count({
+      where: { type: "SSD" },
+    }),
+
+    prisma.user.count({
+      where: { isActive: true },
+    }),
+
+    prisma.storageDevice.aggregate({
+      _sum: {
+        capacity: true,
+        usedSpace: true,
+      },
+    }),
+
+    prisma.storageDevice.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 5,
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const result = {
+    total_projects: totalProjects,
+    projects_this_month: projectsThisMonth,
+    total_devices: totalDevices,
+    total_hdds: totalHdds,
+    total_ssds: totalSsds,
+    active_users: activeUsers,
+    total_capacity: Number(capacityTotals._sum.capacity ?? 0n),
+    total_used: Number(capacityTotals._sum.usedSpace ?? 0n),
+    recent_devices: recentDevices.map((device) => ({
+      id: device.id,
+      name: device.name,
+      type: device.type,
+      created_at: device.createdAt,
+    })),
+  };
+
+  if (req.user.role !== "admin") {
+    delete result.active_users;
+  }
+
+  res.json(result);
 });
+
 app.use((req, res) => res.status(404).json({ message: "Endpoint not found." }));
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof ZodError)
-    return res
-      .status(400)
-      .json({
-        message: err.issues
-          .map(
-            (i) =>
-              (i.path.join(".") ? i.path.join(".") + ": " : "") + i.message,
-          )
-          .join(" "),
-      });
+    return res.status(400).json({
+      message: err.issues
+        .map(
+          (i) => (i.path.join(".") ? i.path.join(".") + ": " : "") + i.message,
+        )
+        .join(" "),
+    });
   if (err instanceof multer.MulterError)
     return res
       .status(400)
       .json({ message: "Upload rejected. Use one image up to 2 MB." });
-  if (err.code === "ER_DUP_ENTRY")
-    return res
-      .status(409)
-      .json({
-        message: "That value already exists. Names and emails must be unique.",
-      });
+  if (err.code === "P2002") {
+    return res.status(409).json({
+      message: "That value already exists. Names and emails must be unique.",
+    });
+  }
+
+  if (err.code === "P2003") {
+    return res.status(409).json({
+      message:
+        "This record is linked to other records. Check the selected references or deactivate it instead.",
+    });
+  }
+
+  if (err.code === "P2025") {
+    return res.status(404).json({
+      message: "The requested record was not found.",
+    });
+  }
   if (["ER_ROW_IS_REFERENCED_2", "ER_NO_REFERENCED_ROW_2"].includes(err.code))
-    return res
-      .status(409)
-      .json({
-        message:
-          "This record is linked to other records. Check the selected references or deactivate it instead.",
-      });
+    return res.status(409).json({
+      message:
+        "This record is linked to other records. Check the selected references or deactivate it instead.",
+    });
   if (err.type === "entity.parse.failed")
     return res.status(400).json({ message: "Invalid JSON." });
   if (err.type === "entity.too.large")
     return res.status(413).json({ message: "Request too large." });
   const status = err.status >= 400 && err.status < 500 ? err.status : 500;
   if (status === 500) console.error("Request failed:", err.code || err.message);
-  res
-    .status(status)
-    .json({
-      message:
-        status === 500 ? "An unexpected server error occurred." : err.message,
-    });
+  res.status(status).json({
+    message:
+      status === 500 ? "An unexpected server error occurred." : err.message,
+  });
 });

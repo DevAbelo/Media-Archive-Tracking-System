@@ -1,69 +1,117 @@
 # Testing and verification
 
-## Checks completed for this delivery
+## Current verification status
 
-| Check | Result |
-|---|---|
-| Dependency installation with npm | Passed; root lockfile included |
-| Vite production build | Passed |
-| Unit tests | 9 passed |
-| SQL migration on MariaDB 10.11.14 (MySQL-compatible) | Passed |
-| Migration rerun | Passed; already applied migration skipped |
-| API integration test | Passed, using a dedicated temporary test database |
-| Browser workflow in headless Chromium | Passed |
-| Desktop viewport | Checked at 1440 px |
-| Mobile project list | Checked at 390 and 320 px, no horizontal overflow |
-| Mobile navigation/profile | Corrected overlap and rechecked |
-| Production npm dependency audit | Zero known advisories reported at delivery |
+The PostgreSQL migration must be tested against the actual target PostgreSQL installation.
 
-API integration coverage includes: login, staff creation, denied unauthenticated access, denied admin operations for editors, drive registration, project with primary and backup locations, combined search on backup path/drive/tag/date, duplicate-copy validation, relational deletion protection, SQL-injection string treated as search text, project update, invalid and valid image uploads, private image retrieval, owner editing, blocked cross-owner editing/deletion, account deactivation, self-demotion prevention, dashboard, record deletion, logout and revoked-token rejection.
-
-Browser coverage: actual frontend/API/database login, register two drives, create project with backup, search through dashboard without losing session, edit notes, logout, desktop and phone-width rendering. Synthetic QA records were used. Screenshots in `docs/previews` show test data, not a preloaded company database.
-
-## Not verified here
-- Your exact Windows/MAMP MySQL version, credentials or filesystem.
-- Live Netlify/Render deployment, custom domains, remote database TLS or persistent disk configuration.
-- Real phone hardware, Safari or Firefox.
-- Load/stress testing, independent penetration testing or disaster recovery.
-
-MariaDB compatibility testing does not replace running the workflow once against your MAMP MySQL installation.
+Do not treat skipped integration tests as passing tests.
 
 ## Unit tests
+
 From the project root:
 
 ```powershell
 npm test
 ```
 
-## Database integration tests
-These tests insert and delete test records. **Use a separate empty database ending in `_test`, never the company database.**
-
-1. Create `media_archive_test` using your local MySQL admin, and grant your test account the schema privileges.
-2. Configure server/.env for that test database, or override the database name in PowerShell. Use separate test credentials if possible.
-3. Run:
+## PostgreSQL connection check
 
 ```powershell
-$env:DB_NAME = "media_archive_test"
-npm run db:migrate
-$env:RUN_DB_TESTS = "1"
-npm run test:integration
-Remove-Item Env:RUN_DB_TESTS
-Remove-Item Env:DB_NAME
+npm run db:check
 ```
 
-The integration test is skipped unless RUN_DB_TESTS=1 and the effective database name ends with `_test`. It does not start MySQL for you. If it is skipped, that is not a passing integration result. Set JWT_SECRET in server/.env before running it.
+Expected output:
+
+```text
+PostgreSQL connection successful.
+```
+
+## Database integration tests
+
+Integration tests insert and delete records.
+
+Use a separate database named `media_archive_test`, never the production database.
+
+### 1. Create the test database
+
+Using PostgreSQL administrator access:
+
+```sql
+CREATE DATABASE media_archive_test
+OWNER media_archive_app;
+```
+
+If the database already exists, inspect it instead of dropping it.
+
+### 2. Configure the test connection
+
+From PowerShell in the project root:
+
+```powershell
+$env:DATABASE_URL = "postgresql://media_archive_app:YOUR_PASSWORD@127.0.0.1:5432/media_archive_test?schema=public"
+$env:RUN_DB_TESTS = "1"
+```
+
+### 3. Apply migrations
+
+```powershell
+npm run db:migrate
+```
+
+### 4. Run integration tests
+
+```powershell
+npm run test:integration
+```
+
+### 5. Clear temporary environment variables
+
+```powershell
+Remove-Item Env:DATABASE_URL
+Remove-Item Env:RUN_DB_TESTS
+```
+
+Integration tests are skipped unless:
+
+- RUN_DB_TESTS is set to `1`.
+- DATABASE_URL points to a database whose name ends in `_test`.
+
+If tests are skipped, this is not a passing integration result.
+
+## Production build
+
+```powershell
+npm run build
+```
+
+## Prisma validation
+
+```powershell
+npx prisma validate --schema server/prisma/schema.prisma
+npx prisma generate --schema server/prisma/schema.prisma
+```
 
 ## Manual acceptance checklist
-- Admin can add a drive, register a project and manage users/tags/event types.
-- Editor can create a project, edit their own project and search all records.
-- Editor cannot edit another creator's project, delete projects or manage drives/users.
-- A project's backup must use another drive.
-- Searching either folder or drive finds that project once.
-- Date ranges and combined filters give expected results.
-- Refresh returns to login (intentional in-memory authentication).
+
+- Admin can register drives and manage users.
+- Staff can create and search projects.
+- Project partial updates preserve omitted attributes.
+- A project's backup uses another drive.
+- Searching by folder or drive finds the correct project.
+- Date ranges and combined filters return expected results.
 - Thumbnail retrieval without authorization returns 401.
-- Deactivation and password reset invalidate that user's sessions.
+- Deactivation and password reset invalidate sessions.
 - Logout prevents replay of the old token.
-- A drive/tag/event type in use cannot be deleted.
-- Restart the API and verify records and thumbnails remain available.
-- Complete the same search workflow on an office phone.
+- Referenced drives, tags and event types cannot be deleted.
+- Records and thumbnails remain available after restarting the API.
+- The frontend works on desktop and mobile.
+
+## Final verification
+
+Before declaring the migration complete:
+
+1. Run unit tests.
+2. Run integration tests against PostgreSQL.
+3. Run the production build.
+4. Check that Prisma migrations are applied.
+5. Search the repository for remaining MySQL dependencies.

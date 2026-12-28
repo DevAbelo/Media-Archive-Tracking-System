@@ -7,3 +7,4 @@ server/uploads/thumbnails/*
 !server/uploads/thumbnails/.gitkeep
 *.log
 .DS_Store
+.vscode
