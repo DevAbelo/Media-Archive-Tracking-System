@@ -6,7 +6,13 @@ import { rateLimit } from "express-rate-limit";
 
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
-import { authenticate } from "../middleware/auth.js";
+import {
+  authenticate,
+  AUTH_COOKIE,
+  CSRF_COOKIE,
+  cookieOptions,
+  csrfCookieOptions,
+} from "../middleware/auth.js";
 import { loginSchema, forgotPasswordSchema } from "../utils/validation.js";
 import { assert } from "../utils/errors.js";
 
@@ -16,6 +22,17 @@ const SESSION_DURATION_MS = 30 * 60 * 1000;
 const SESSION_DURATION_SECONDS = 30 * 60;
 
 const dummyHash = await bcrypt.hash(randomUUID(), 12);
+
+router.get("/csrf", (req, res) => {
+  let csrfToken = req.cookies?.[CSRF_COOKIE];
+
+  if (!csrfToken) {
+    csrfToken = randomUUID();
+    res.cookie(CSRF_COOKIE, csrfToken, csrfCookieOptions);
+  }
+
+  res.json({ csrfToken });
+});
 
 router.post(
   "/login",
@@ -70,8 +87,13 @@ router.post(
       audience: "media-archive-web",
     });
 
+    const csrfToken = randomUUID();
+
+    res.cookie(AUTH_COOKIE, token, cookieOptions);
+    res.cookie(CSRF_COOKIE, csrfToken, csrfCookieOptions);
+
     res.json({
-      token,
+      csrfToken,
       user: {
         id: user.id,
         name: user.name,
@@ -130,6 +152,9 @@ router.post("/logout", authenticate, async (req, res) => {
   await prisma.authSession.deleteMany({
     where: { id: req.sessionId },
   });
+
+  res.clearCookie(AUTH_COOKIE, cookieOptions);
+  res.clearCookie(CSRF_COOKIE, csrfCookieOptions);
 
   res.status(204).end();
 });

@@ -6,10 +6,12 @@ import { ZodError } from "zod";
 import multer from "multer";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
-import { authenticate } from "./middleware/auth.js";
+import { authenticate, csrfProtection } from "./middleware/auth.js";
 import auth from "./routes/auth.js";
 import projects from "./routes/projects.js";
 import { devices, users, labels } from "./routes/catalog.js";
+import cookieParser from "cookie-parser";
+
 export const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", Number(process.env.TRUST_PROXY || 0));
@@ -17,11 +19,15 @@ app.use(helmet());
 app.use(
   cors({
     origin: env.origins,
-    allowedHeaders: ["Content-Type", "Authorization"],
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    credentials: true,
+    allowedHeaders: ["Content-Type", "X-CSRF-Token"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );
+app.use(cookieParser());
 app.use(express.json({ limit: "64kb" }));
+app.use(csrfProtection);
+
 app.use(
   "/api",
   rateLimit({
