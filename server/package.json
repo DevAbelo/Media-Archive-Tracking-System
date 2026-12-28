@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch-path=src --watch-preserve-output src/server.js",
     "start": "node src/server.js",
-    "db:migrate": "node scripts/migrate.js",
+    "db:migrate": "prisma migrate deploy && prisma db seed",
     "db:check": "node scripts/check-postgres.js",
     "admin:create": "node scripts/create-admin.js",
     "test": "node --test tests/validation.test.js",
@@ -22,7 +22,6 @@
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.2",
-    "mysql2": "^3.14.0",
     "sharp": "^0.35.5",
     "zod": "^4.1.0"
   },
