@@ -1,29 +1,27 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { api, setToken } from "../services/api";
+
+import { api, updateCsrfToken } from "../services/api";
 
 const Auth = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
 
-    const clear = () => {
-      setToken(null);
+    function clearSession() {
+      updateCsrfToken(null);
 
       if (active) {
         setUser(null);
       }
-    };
+    }
 
-    window.addEventListener("archive:session-expired", clear);
+    window.addEventListener("archive:session-expired", clearSession);
 
     async function restoreSession() {
-      if (!sessionStorage.getItem("archive_token")) {
-        return;
-      }
-
       try {
         const { data } = await api.get("/auth/me");
 
@@ -31,7 +29,13 @@ export function AuthProvider({ children }) {
           setUser(data);
         }
       } catch {
-        clear();
+        if (active) {
+          setUser(null);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
       }
     }
 
@@ -39,7 +43,8 @@ export function AuthProvider({ children }) {
 
     return () => {
       active = false;
-      window.removeEventListener("archive:session-expired", clear);
+
+      window.removeEventListener("archive:session-expired", clearSession);
     };
   }, []);
 
@@ -49,7 +54,7 @@ export function AuthProvider({ children }) {
       password,
     });
 
-    setToken(data.token);
+    updateCsrfToken(data.csrfToken);
     setUser(data.user);
   }
 
@@ -57,13 +62,22 @@ export function AuthProvider({ children }) {
     try {
       await api.post("/auth/logout");
     } finally {
-      setToken(null);
+      updateCsrfToken(null);
       setUser(null);
     }
   }
 
   return (
-    <Auth.Provider value={{ user, login, logout }}>{children}</Auth.Provider>
+    <Auth.Provider
+      value={{
+        user,
+        loading,
+        login,
+        logout,
+      }}
+    >
+      {children}
+    </Auth.Provider>
   );
 }
 

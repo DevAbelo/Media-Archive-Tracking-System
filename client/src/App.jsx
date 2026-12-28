@@ -9,13 +9,30 @@ import ProjectDetail from "./pages/ProjectDetail";
 import Devices, { DeviceDetail } from "./pages/Devices";
 import { Labels, Users, Preferences } from "./pages/Settings";
 import { PreferencesProvider } from "./context/PreferencesContext";
+
 function AdminOnly({ children }) {
   const { user } = useAuth();
-  return user.role === "admin" ? children : <Navigate to="/" replace />;
+
+  return user?.role === "admin" ? children : <Navigate to="/" replace />;
 }
+
 export default function App() {
-  const { user } = useAuth();
-  if (!user) return <Login />;
+  const { user, loading } = useAuth();
+
+  // Wait until the initial session check finishes.
+  if (loading) {
+    return (
+      <div className="empty">
+        <p>Checking your session...</p>
+      </div>
+    );
+  }
+
+  // No valid session: show the login page.
+  if (!user) {
+    return <Login />;
+  }
+
   return (
     <PreferencesProvider userId={user.id}>
       <Routes>

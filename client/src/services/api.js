@@ -3,23 +3,49 @@ import axios from "axios";
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "/api",
   timeout: 20000,
+  withCredentials: true,
 });
 
-let token = sessionStorage.getItem("archive_token");
+let csrfToken = null;
+let csrfRequest = null;
 
-export function setToken(value) {
-  token = value;
+async function getCsrfToken() {
+  if (csrfToken) return csrfToken;
 
-  if (value) {
-    sessionStorage.setItem("archive_token", value);
-  } else {
-    sessionStorage.removeItem("archive_token");
+  // Reuse an in-flight request if multiple requests need CSRF at once.
+  if (!csrfRequest) {
+    csrfRequest = api
+      .get("/auth/csrf")
+      .then(({ data }) => {
+        csrfToken = data.csrfToken;
+        return csrfToken;
+      })
+      .finally(() => {
+        csrfRequest = null;
+      });
   }
+
+  return csrfRequest;
 }
 
-api.interceptors.request.use((config) => {
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+export function updateCsrfToken(value) {
+  csrfToken = value || null;
+}
+
+api.interceptors.request.use(async (config) => {
+  const method = (config.method || "get").toLowerCase();
+  const requiresCsrf = !["get", "head", "options"].includes(method);
+
+  if (requiresCsrf) {
+    const token = await getCsrfToken();
+
+    config.headers = config.headers || {};
+    config.headers["X-CSRF-Token"] = token;
+  }
+
+  // Do not send an old Bearer token if one was previously set.
+  if (config.headers?.Authorization) {
+    delete config.headers.Authorization;
   }
 
   return config;
@@ -32,6 +58,7 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       !error.config?.url?.endsWith("/auth/login")
     ) {
+      updateCsrfToken(null);
       window.dispatchEvent(new Event("archive:session-expired"));
     }
 
