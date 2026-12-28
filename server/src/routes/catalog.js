@@ -1,120 +1,340 @@
 import { Router } from "express";
 import bcrypt from "bcrypt";
-import { pool, transaction } from "../config/db.js";
+
+import { prisma } from "../config/prisma.js";
 import { admin } from "../middleware/auth.js";
 import {
   deviceSchema,
+  deviceUpdateSchema,
   userSchema,
+  userUpdateSchema,
   labelSchema,
   parseId,
 } from "../utils/validation.js";
 import { assert } from "../utils/errors.js";
+
+// Convert PostgreSQL BigInt values into safe JSON numbers.
+// Input validation already limits these values to Number.MAX_SAFE_INTEGER.
+function serializeDevice(device) {
+  return {
+    id: device.id,
+    name: device.name,
+    type: device.type,
+    capacity: Number(device.capacity),
+    used_space: Number(device.usedSpace),
+    available_space: Number(device.capacity - device.usedSpace),
+    status: device.status,
+    serial_number: device.serialNumber,
+    notes: device.notes,
+    created_at: device.createdAt,
+    updated_at: device.updatedAt,
+    ...(device._count ? { project_count: device._count.projectLocations } : {}),
+  };
+}
+
+function serializeUser(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    is_active: user.isActive,
+    created_at: user.createdAt,
+    reset_requested_at: user.passwordResetRequest?.requestedAt ?? null,
+  };
+}
+
+// --------------------------------------------------
+// STORAGE DEVICES
+// --------------------------------------------------
+
 export const devices = Router();
+
 devices.get("/", async (req, res) => {
-  const [rows] =
-    await pool.query(`SELECT d.*,d.capacity-d.used_space available_space,
- (SELECT COUNT(*) FROM project_locations l WHERE l.storage_device_id=d.id) project_count FROM storage_devices d ORDER BY d.name`);
-  res.json(rows);
+  const rows = await prisma.storageDevice.findMany({
+    orderBy: { name: "asc" },
+    include: {
+      _count: {
+        select: { projectLocations: true },
+      },
+    },
+  });
+
+  res.json(rows.map(serializeDevice));
 });
+
 devices.get("/:id", async (req, res) => {
-  const [rows] = await pool.execute(
-    "SELECT *,capacity-used_space available_space FROM storage_devices WHERE id=?",
-    [parseId(req.params.id)],
-  );
-  assert(rows[0], 404, "Drive not found.");
-  res.json(rows[0]);
+  const device = await prisma.storageDevice.findUnique({
+    where: { id: parseId(req.params.id) },
+  });
+
+  assert(device, 404, "Drive not found.");
+
+  res.json(serializeDevice(device));
 });
+
 devices.post("/", admin, async (req, res) => {
-  const d = deviceSchema.parse(req.body);
-  const [r] = await pool.execute(
-    "INSERT INTO storage_devices(name,type,capacity,used_space,status,serial_number,notes) VALUES (?,?,?,?,?,?,?)",
-    Object.values(d),
-  );
-  res.status(201).json({ id: r.insertId });
+  const data = deviceSchema.parse(req.body);
+
+  const device = await prisma.storageDevice.create({
+    data: {
+      name: data.name,
+      type: data.type,
+      capacity: BigInt(data.capacity),
+      usedSpace: BigInt(data.used_space),
+      status: data.status,
+      serialNumber: data.serial_number,
+      notes: data.notes,
+    },
+  });
+
+  res.status(201).json({ id: device.id });
 });
-devices.put("/:id", admin, async (req, res) => {
-  const d = deviceSchema.parse(req.body);
-  const [r] = await pool.execute(
-    "UPDATE storage_devices SET name=?,type=?,capacity=?,used_space=?,status=?,serial_number=?,notes=? WHERE id=?",
-    [...Object.values(d), parseId(req.params.id)],
-  );
-  assert(r.affectedRows, 404, "Drive not found.");
-  res.json({ message: "Drive updated." });
-});
+
+async function updateDevice(req, res) {
+  const id = parseId(req.params.id);
+  const data = deviceUpdateSchema.parse(req.body);
+
+  const existing = await prisma.storageDevice.findUnique({
+    where: { id },
+  });
+
+  assert(existing, 404, "Drive not found.");
+
+  // Preserve existing values when attributes are omitted.
+  const capacity =
+    data.capacity !== undefined ? BigInt(data.capacity) : existing.capacity;
+
+  const usedSpace =
+    data.used_space !== undefined
+      ? BigInt(data.used_space)
+      : existing.usedSpace;
+
+  assert(capacity > 0n, 400, "Capacity must be greater than zero.");
+
+  assert(usedSpace >= 0n, 400, "Used space cannot be negative.");
+
+  assert(usedSpace <= capacity, 400, "Used space cannot exceed capacity.");
+
+  const updated = await prisma.storageDevice.update({
+    where: { id },
+    data: {
+      ...(data.name !== undefined && { name: data.name }),
+      ...(data.type !== undefined && { type: data.type }),
+      ...(data.capacity !== undefined && { capacity }),
+      ...(data.used_space !== undefined && { usedSpace }),
+      ...(data.status !== undefined && { status: data.status }),
+      ...(data.serial_number !== undefined && {
+        serialNumber: data.serial_number,
+      }),
+      ...(data.notes !== undefined && { notes: data.notes }),
+    },
+  });
+
+  res.json({
+    message: "Drive updated.",
+    device: serializeDevice(updated),
+  });
+}
+
+devices.patch("/:id", admin, updateDevice);
+
 devices.delete("/:id", admin, async (req, res) => {
-  const [r] = await pool.execute("DELETE FROM storage_devices WHERE id=?", [
-    parseId(req.params.id),
-  ]);
-  assert(r.affectedRows, 404, "Drive not found.");
+  const result = await prisma.storageDevice.deleteMany({
+    where: { id: parseId(req.params.id) },
+  });
+
+  assert(result.count > 0, 404, "Drive not found.");
+
   res.status(204).end();
 });
+
+// --------------------------------------------------
+// USERS
+// --------------------------------------------------
+
 export const users = Router();
+
 users.use(admin);
+
 users.get("/", async (req, res) => {
-  const [rows] = await pool.query(
-    "SELECT id,name,email,role,is_active,created_at FROM users ORDER BY name",
-  );
-  res.json(rows);
+  const rows = await prisma.user.findMany({
+    orderBy: { name: "asc" },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      isActive: true,
+      createdAt: true,
+      passwordResetRequest: {
+        select: { requestedAt: true },
+      },
+    },
+  });
+
+  res.json(rows.map(serializeUser));
 });
+
 users.post("/", async (req, res) => {
-  const u = userSchema.parse(req.body);
-  assert(u.password, 400, "A password is required.");
-  const hash = await bcrypt.hash(u.password, 12);
-  const [r] = await pool.execute(
-    "INSERT INTO users(name,email,password_hash,role,is_active) VALUES (?,?,?,?,?)",
-    [u.name, u.email, hash, u.role, u.is_active],
-  );
-  res.status(201).json({ id: r.insertId });
+  const data = userSchema.parse(req.body);
+
+  assert(data.password, 400, "A password is required.");
+
+  const passwordHash = await bcrypt.hash(data.password, 12);
+
+  const user = await prisma.user.create({
+    data: {
+      name: data.name,
+      email: data.email,
+      passwordHash,
+      role: data.role,
+      isActive: data.is_active,
+    },
+  });
+
+  res.status(201).json({ id: user.id });
 });
-users.put("/:id", async (req, res) => {
-  const id = parseId(req.params.id),
-    u = userSchema.parse(req.body);
+
+async function updateUser(req, res) {
+  const id = parseId(req.params.id);
+  const data = userUpdateSchema.parse(req.body);
+
+  const existing = await prisma.user.findUnique({
+    where: { id },
+  });
+
+  assert(existing, 404, "User not found.");
+
+  const nextRole = data.role ?? existing.role;
+  const nextIsActive = data.is_active ?? existing.isActive;
+
+  // Prevent an administrator from disabling or demoting
+  // their own account.
   assert(
-    id !== req.user.id || (u.role === "admin" && u.is_active),
+    id !== req.user.id || (nextRole === "admin" && nextIsActive),
     400,
     "You cannot deactivate or demote your own administrator account.",
   );
-  const hash = u.password ? await bcrypt.hash(u.password, 12) : null;
-  await transaction(async (db) => {
-    const [r] = await db.execute(
-      "UPDATE users SET name=?,email=?,role=?,is_active=?,password_hash=COALESCE(?,password_hash) WHERE id=?",
-      [u.name, u.email, u.role, u.is_active, hash, id],
-    );
-    assert(r.affectedRows, 404, "User not found.");
-    if (hash || !u.is_active)
-      await db.execute("DELETE FROM auth_sessions WHERE user_id=?", [id]);
+
+  const passwordHash =
+    data.password !== undefined
+      ? await bcrypt.hash(data.password, 12)
+      : undefined;
+
+  const updateData = {
+    ...(data.name !== undefined && { name: data.name }),
+    ...(data.email !== undefined && { email: data.email }),
+    ...(data.role !== undefined && { role: data.role }),
+    ...(data.is_active !== undefined && {
+      isActive: data.is_active,
+    }),
+    ...(passwordHash !== undefined && { passwordHash }),
+  };
+
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id },
+      data: updateData,
+    });
+
+    // Revoke sessions when the password changes or the
+    // account is deactivated.
+    if (
+      passwordHash !== undefined ||
+      (data.is_active !== undefined && !data.is_active)
+    ) {
+      await tx.authSession.deleteMany({
+        where: { userId: id },
+      });
+    }
+
+    // Remove pending password-reset requests when appropriate.
+    if (
+      passwordHash !== undefined ||
+      (data.is_active !== undefined && !data.is_active) ||
+      nextRole === "admin"
+    ) {
+      await tx.passwordResetRequest.deleteMany({
+        where: { userId: id },
+      });
+    }
   });
+
   res.json({ message: "User updated." });
+}
+
+users.patch("/:id", updateUser);
+
+users.delete("/:id/reset-request", async (req, res) => {
+  await prisma.passwordResetRequest.deleteMany({
+    where: { userId: parseId(req.params.id) },
+  });
+
+  res.status(204).end();
 });
+
+// --------------------------------------------------
+// TAGS AND EVENT TYPES
+// --------------------------------------------------
+
+// Only internal registrations can select these delegates.
+// Never use a request parameter to choose a Prisma model.
+const labelModels = {
+  tags: prisma.tag,
+  event_types: prisma.eventType,
+};
+
 export function labels(table) {
-  // Table name comes only from these internal route registrations, never user input.
+  const model = labelModels[table];
+
+  if (!model) {
+    throw new Error(`Unsupported label model: ${table}`);
+  }
+
   const router = Router();
+
   router.get("/", async (req, res) => {
-    const [rows] = await pool.query(`SELECT * FROM ${table} ORDER BY name`);
+    const rows = await model.findMany({
+      orderBy: { name: "asc" },
+    });
+
     res.json(rows);
   });
+
   router.post("/", admin, async (req, res) => {
-    const d = labelSchema.parse(req.body);
-    const [r] = await pool.execute(`INSERT INTO ${table}(name) VALUES (?)`, [
-      d.name,
-    ]);
-    res.status(201).json({ id: r.insertId });
+    const data = labelSchema.parse(req.body);
+
+    const result = await model.create({
+      data: { name: data.name },
+    });
+
+    res.status(201).json({ id: result.id });
   });
+
   router.put("/:id", admin, async (req, res) => {
-    const d = labelSchema.parse(req.body);
-    const [r] = await pool.execute(`UPDATE ${table} SET name=? WHERE id=?`, [
-      d.name,
-      parseId(req.params.id),
-    ]);
-    assert(r.affectedRows, 404, "Label not found.");
+    const id = parseId(req.params.id);
+    const data = labelSchema.parse(req.body);
+
+    const result = await model.updateMany({
+      where: { id },
+      data: { name: data.name },
+    });
+
+    assert(result.count > 0, 404, "Label not found.");
+
     res.json({ message: "Updated." });
   });
+
   router.delete("/:id", admin, async (req, res) => {
-    const [r] = await pool.execute(`DELETE FROM ${table} WHERE id=?`, [
-      parseId(req.params.id),
-    ]);
-    assert(r.affectedRows, 404, "Label not found.");
+    const result = await model.deleteMany({
+      where: { id: parseId(req.params.id) },
+    });
+
+    assert(result.count > 0, 404, "Label not found.");
+
     res.status(204).end();
   });
+
   return router;
 }

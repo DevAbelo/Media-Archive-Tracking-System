@@ -1,19 +1,31 @@
 import { useState } from "react";
 import { ArrowRight, HardDrive, FolderSearch } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { errorMessage } from "../services/api";
+import { api, errorMessage } from "../services/api";
 import { Field, Message } from "../components/UI";
 export default function Login() {
   const { login } = useAuth();
   const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [forgot, setForgot] = useState(false),
+    [notice, setNotice] = useState("");
+  function switchView() {
+    setForgot((v) => !v);
+    setError("");
+    setNotice("");
+  }
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
     setError("");
     const form = new FormData(e.currentTarget);
     try {
-      await login(form.get("email"), form.get("password"));
+      if (forgot) {
+        const { data } = await api.post("/auth/forgot-password", {
+          email: form.get("email"),
+        });
+        setNotice(data.message);
+      } else await login(form.get("email"), form.get("password"));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -51,9 +63,11 @@ export default function Login() {
       <section className="login-form">
         <div>
           <p className="eyebrow">WELCOME BACK</p>
-          <h1>Sign in to the archive</h1>
+          <h1>{forgot ? "Forgot password" : "Sign in to the archive"}</h1>
           <p className="muted mb-8">
-            Use your company account to access the workspace.
+            {forgot
+              ? "Ask your administrator for a new password."
+              : "Use your company account to access the workspace."}
           </p>
           <form onSubmit={submit} className="stack">
             <Field label="Email address">
@@ -65,20 +79,36 @@ export default function Login() {
                 placeholder="you@company.com"
               />
             </Field>
-            <Field label="Password">
-              <input
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-              />
-            </Field>
+            {!forgot && (
+              <Field label="Password">
+                <input
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                />
+              </Field>
+            )}
             {error && <Message error>{error}</Message>}
+            {notice && <Message>{notice}</Message>}
             <button className="button" disabled={busy}>
-              {busy ? "Signing in…" : "Sign in"}
+              {forgot
+                ? busy
+                  ? "Sending…"
+                  : "Send request"
+                : busy
+                  ? "Signing in…"
+                  : "Sign in"}
               <ArrowRight size={17} />
             </button>
           </form>
+          <button
+            type="button"
+            className="text-button mt-4"
+            onClick={switchView}
+          >
+            {forgot ? "Back to sign in" : "Forgot password?"}
+          </button>
           <p className="muted text-sm mt-6">
             Need an account? Ask your administrator.
           </p>

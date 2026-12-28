@@ -1,0 +1,163 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  cinematographer
+  editor
+
+  @@map("user_role")
+}
+
+enum DeviceType {
+  HDD
+  SSD
+
+  @@map("device_type")
+}
+
+enum DeviceStatus {
+  active
+  inactive
+  maintenance
+
+  @@map("device_status")
+}
+
+enum CopyType {
+  primary
+  backup
+
+  @@map("copy_type")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String   @db.VarChar(100)
+  email        String   @unique @db.VarChar(190)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  role         UserRole
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(0)
+
+  sessions              AuthSession[]
+  projectsCreated       Project[]
+  passwordResetRequest  PasswordResetRequest?
+
+  @@map("users")
+}
+
+model AuthSession {
+  id        String   @id @db.Char(36)
+  userId    Int      @map("user_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model StorageDevice {
+  id           Int          @id @default(autoincrement())
+  name         String       @unique @db.VarChar(80)
+  type         DeviceType
+  capacity     BigInt
+  usedSpace    BigInt       @default(0) @map("used_space")
+  status       DeviceStatus @default(active)
+  serialNumber String       @default("") @map("serial_number") @db.VarChar(120)
+  notes        String       @db.Text
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(0)
+
+  projectLocations ProjectLocation[]
+
+  @@map("storage_devices")
+}
+
+model EventType {
+  id   Int    @id @default(autoincrement())
+  name String @unique @db.VarChar(80)
+
+  projects Project[]
+
+  @@map("event_types")
+}
+
+model Project {
+  id          Int       @id @default(autoincrement())
+  clientName  String    @default("") @map("client_name") @db.VarChar(150)
+  eventName   String    @map("event_name") @db.VarChar(200)
+  eventTypeId Int       @map("event_type_id")
+  eventDate   DateTime? @map("event_date") @db.Date
+  thumbnailPath String? @map("thumbnail_path") @db.VarChar(100)
+  description String    @db.Text
+  notes       String    @db.Text
+  createdBy   Int       @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(0)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id])
+  creator   User      @relation(fields: [createdBy], references: [id])
+  locations ProjectLocation[]
+  tags      ProjectTag[]
+
+  @@index([eventDate])
+  @@index([createdAt])
+  @@index([clientName])
+  @@index([eventName])
+  @@map("projects")
+}
+
+model ProjectLocation {
+  id              Int      @id @default(autoincrement())
+  projectId       Int      @map("project_id")
+  storageDeviceId Int      @map("storage_device_id")
+  folderPath      String   @map("folder_path") @db.VarChar(500)
+  copyType        CopyType @map("copy_type")
+
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  storageDevice StorageDevice @relation(fields: [storageDeviceId], references: [id])
+
+  @@unique([projectId, copyType], map: "one_copy_type")
+  @@unique([projectId, storageDeviceId], map: "different_drives")
+  @@map("project_locations")
+}
+
+model Tag {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(0)
+
+  projects ProjectTag[]
+
+  @@map("tags")
+}
+
+model ProjectTag {
+  projectId Int @map("project_id")
+  tagId     Int @map("tag_id")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id])
+
+  @@id([projectId, tagId])
+  @@map("project_tags")
+}
+
+model PasswordResetRequest {
+  userId      Int      @id @map("user_id")
+  requestedAt DateTime @default(now()) @map("requested_at") @db.Timestamptz(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_requests")
+}
