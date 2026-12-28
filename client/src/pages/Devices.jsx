@@ -46,11 +46,14 @@ export default function Devices() {
   }
   async function save(e) {
     e.preventDefault();
-    const { capacity_unit, used_unit, ...rest } = form;
     const data = {
-      ...rest,
-      capacity: toBytes(form.capacity, capacity_unit),
-      used_space: toBytes(form.used_space, used_unit),
+      name: form.name,
+      type: form.type,
+      capacity: toBytes(form.capacity, form.capacity_unit),
+      used_space: toBytes(form.used_space, form.used_unit),
+      status: form.status,
+      serial_number: form.serial_number,
+      notes: form.notes,
     };
     if (data.used_space > data.capacity)
       return setError(
@@ -59,7 +62,7 @@ export default function Devices() {
     setBusy(true);
     setError("");
     try {
-      await api[form.id ? "put" : "post"](
+      await api[form.id ? "patch" : "post"](
         "/storage-devices" + (form.id ? "/" + form.id : ""),
         data,
       );
