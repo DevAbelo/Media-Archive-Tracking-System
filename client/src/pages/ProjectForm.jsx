@@ -46,9 +46,18 @@ export default function ProjectForm() {
         .then(({ data: p }) => {
           if (active)
             setForm({
-              ...p,
+              client_name: p.client_name || "",
+              event_name: p.event_name || "",
+              event_type_id: p.event_type_id,
               event_date: p.event_date || "",
-              tag_ids: p.tags.map((t) => t.id),
+              description: p.description || "",
+              notes: p.notes || "",
+              tag_ids: (p.tags || []).map((t) => t.id),
+              locations: (p.locations || []).map((location) => ({
+                storage_device_id: location.storage_device_id,
+                folder_path: location.folder_path,
+                copy_type: location.copy_type,
+              })),
             });
         })
         .catch((e) => setError(errorMessage(e)))
@@ -98,7 +107,7 @@ export default function ProjectForm() {
     setError("");
     try {
       let resultId = id || savedId;
-      if (resultId) await api.put("/projects/" + resultId, form);
+      if (resultId) await api.patch("/projects/" + resultId, form);
       else {
         const { data } = await api.post("/projects", form);
         resultId = data.id;
