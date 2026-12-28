@@ -12,8 +12,8 @@ import { assert } from "../utils/errors.js";
 
 const router = Router();
 
-const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
-const SESSION_DURATION_SECONDS = 8 * 60 * 60;
+const SESSION_DURATION_MS = 30 * 60 * 1000;
+const SESSION_DURATION_SECONDS = 30 * 60;
 
 const dummyHash = await bcrypt.hash(randomUUID(), 12);
 
