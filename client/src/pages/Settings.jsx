@@ -184,9 +184,17 @@ export function Users() {
     setBusy(true);
     setError("");
     try {
-      await api[form.id ? "put" : "post"](
+      const payload = {
+        name: form.name,
+        email: form.email,
+        role: form.role,
+        is_active: form.is_active,
+        ...(form.password ? { password: form.password } : {}),
+      };
+
+      await api[form.id ? "patch" : "post"](
         "/users" + (form.id ? "/" + form.id : ""),
-        { ...form, password: form.password || undefined },
+        payload,
       );
       setForm(null);
       setVersion((v) => v + 1);
