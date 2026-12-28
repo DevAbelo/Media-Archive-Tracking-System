@@ -18,7 +18,7 @@ app.use(
   cors({
     origin: env.origins,
     allowedHeaders: ["Content-Type", "Authorization"],
-    methods: ["GET", "POST", "PUT", "DELETE"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   }),
 );
 app.use(express.json({ limit: "64kb" }));
