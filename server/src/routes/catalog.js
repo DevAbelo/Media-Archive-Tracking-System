@@ -14,7 +14,6 @@ import {
 import { assert } from "../utils/errors.js";
 
 // Convert PostgreSQL BigInt values into safe JSON numbers.
-// Input validation already limits these values to Number.MAX_SAFE_INTEGER.
 function serializeDevice(device) {
   return {
     id: device.id,
@@ -101,7 +100,6 @@ async function updateDevice(req, res) {
 
   assert(existing, 404, "Drive not found.");
 
-  // Preserve existing values when attributes are omitted.
   const capacity =
     data.capacity !== undefined ? BigInt(data.capacity) : existing.capacity;
 
@@ -111,9 +109,7 @@ async function updateDevice(req, res) {
       : existing.usedSpace;
 
   assert(capacity > 0n, 400, "Capacity must be greater than zero.");
-
   assert(usedSpace >= 0n, 400, "Used space cannot be negative.");
-
   assert(usedSpace <= capacity, 400, "Used space cannot exceed capacity.");
 
   const updated = await prisma.storageDevice.update({
@@ -140,11 +136,28 @@ async function updateDevice(req, res) {
 devices.patch("/:id", admin, updateDevice);
 
 devices.delete("/:id", admin, async (req, res) => {
-  const result = await prisma.storageDevice.deleteMany({
-    where: { id: parseId(req.params.id) },
+  const id = parseId(req.params.id);
+
+  const device = await prisma.storageDevice.findUnique({
+    where: { id },
   });
 
-  assert(result.count > 0, 404, "Drive not found.");
+  assert(device, 404, "Drive not found.");
+
+  const linkedLocation = await prisma.projectLocation.findFirst({
+    where: { storageDeviceId: id },
+    select: { id: true },
+  });
+
+  assert(
+    !linkedLocation,
+    409,
+    "Cannot delete this drive because it is assigned to one or more project locations.",
+  );
+
+  await prisma.storageDevice.delete({
+    where: { id },
+  });
 
   res.status(204).end();
 });
@@ -209,8 +222,6 @@ async function updateUser(req, res) {
   const nextRole = data.role ?? existing.role;
   const nextIsActive = data.is_active ?? existing.isActive;
 
-  // Prevent an administrator from disabling or demoting
-  // their own account.
   assert(
     id !== req.user.id || (nextRole === "admin" && nextIsActive),
     400,
@@ -238,8 +249,6 @@ async function updateUser(req, res) {
       data: updateData,
     });
 
-    // Revoke sessions when the password changes or the
-    // account is deactivated.
     if (
       passwordHash !== undefined ||
       (data.is_active !== undefined && !data.is_active)
@@ -249,7 +258,6 @@ async function updateUser(req, res) {
       });
     }
 
-    // Remove pending password-reset requests when appropriate.
     if (
       passwordHash !== undefined ||
       (data.is_active !== undefined && !data.is_active) ||
@@ -278,8 +286,6 @@ users.delete("/:id/reset-request", async (req, res) => {
 // TAGS AND EVENT TYPES
 // --------------------------------------------------
 
-// Only internal registrations can select these delegates.
-// Never use a request parameter to choose a Prisma model.
 const labelModels = {
   tags: prisma.tag,
   event_types: prisma.eventType,
@@ -326,12 +332,45 @@ export function labels(table) {
     res.json({ message: "Updated." });
   });
 
+  // Delete a label only if no project references it.
   router.delete("/:id", admin, async (req, res) => {
-    const result = await model.deleteMany({
-      where: { id: parseId(req.params.id) },
+    const id = parseId(req.params.id);
+
+    const existing = await model.findUnique({
+      where: { id },
     });
 
-    assert(result.count > 0, 404, "Label not found.");
+    assert(existing, 404, "Label not found.");
+
+    if (table === "tags") {
+      const linkedProjectTag = await prisma.projectTag.findFirst({
+        where: { tagId: id },
+        select: { projectId: true },
+      });
+
+      assert(
+        !linkedProjectTag,
+        409,
+        "Cannot delete this tag because it is assigned to one or more projects.",
+      );
+    }
+
+    if (table === "event_types") {
+      const linkedProject = await prisma.project.findFirst({
+        where: { eventTypeId: id },
+        select: { id: true },
+      });
+
+      assert(
+        !linkedProject,
+        409,
+        "Cannot delete this event type because it is assigned to one or more projects.",
+      );
+    }
+
+    await model.delete({
+      where: { id },
+    });
 
     res.status(204).end();
   });

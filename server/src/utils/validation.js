@@ -1,4 +1,6 @@
+
 import { z } from "zod";
+
 const id = z.coerce.number().int().positive().max(2147483647);
 const text = (max) => z.string().trim().min(1).max(max);
 const optional = (max) => z.string().trim().max(max).default("");
@@ -10,6 +12,7 @@ export const password = z
     (s) => Buffer.byteLength(s, "utf8") <= 72,
     "Password must be at most 72 UTF-8 bytes.",
   );
+
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -17,6 +20,7 @@ const date = z
     const d = new Date(s + "T00:00:00Z");
     return !Number.isNaN(d.valueOf()) && d.toISOString().slice(0, 10) === s;
   }, "Enter a real date.");
+
 export const relativePath = text(500)
   .transform((s) => s.replaceAll("\\", "/"))
   .refine(
@@ -26,6 +30,7 @@ export const relativePath = text(500)
       s.split("/").every((p) => p && p !== ".." && p !== "."),
     "Use a relative folder path without a drive letter or dot segments.",
   );
+
 export const locationSchema = z.object({
   storage_device_id: id,
   folder_path: relativePath,
@@ -84,8 +89,26 @@ export const projectSchema = projectFieldsSchema.superRefine(
   validateProjectLocations,
 );
 
-export const projectUpdateSchema = projectFieldsSchema
-  .partial()
+// Update schema deliberately has NO defaults.
+// Omitted properties must remain undefined so PATCH preserves existing data.
+export const projectUpdateSchema = z
+  .object({
+    client_name: z.string().trim().max(150).optional(),
+    event_name: text(200).optional(),
+    event_type_id: id.optional(),
+    event_date: z
+      .union([date, z.literal(""), z.null()])
+      .transform((s) => s || null)
+      .optional(),
+    description: z.string().trim().max(2000).optional(),
+    notes: z.string().trim().max(5000).optional(),
+    tag_ids: z
+      .array(id)
+      .max(30)
+      .transform((a) => [...new Set(a)])
+      .optional(),
+    locations: z.array(locationSchema).min(1).max(2).optional(),
+  })
   .strict()
   .superRefine((data, ctx) => {
     if (Object.keys(data).length === 0) {
@@ -95,8 +118,6 @@ export const projectUpdateSchema = projectFieldsSchema
       });
     }
 
-    // Only validate location rules when locations are supplied.
-    // Omitted locations remain unchanged.
     if (data.locations !== undefined) {
       validateProjectLocations(data, ctx);
     }
@@ -156,8 +177,13 @@ export const loginSchema = z.object({
     .transform((s) => s.toLowerCase()),
   password: z.string().min(1).max(200),
 });
+
 export const forgotPasswordSchema = loginSchema.pick({ email: true });
-export const labelSchema = z.object({ name: text(80) });
+
+export const labelSchema = z.object({
+  name: text(80),
+});
+
 export const filterSchema = z
   .object({
     q: z.string().trim().max(150).default(""),
@@ -174,4 +200,5 @@ export const filterSchema = z
   .refine((f) => !f.from || !f.to || f.from <= f.to, {
     message: "Start date must not follow end date.",
   });
+
 export const parseId = (value) => id.parse(value);
