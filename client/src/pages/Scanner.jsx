@@ -6,9 +6,18 @@ import {
   Square,
   AlertTriangle,
   Download,
-  FileSpreadsheet,
+  History,
+  Trash2,
+  RefreshCw,
 } from "lucide-react";
 import { PageHead, Message } from "../components/UI";
+
+const DB_NAME = "buze-media-scanner";
+const DB_VERSION = 1;
+const STORE_NAME = "scans";
+const MAX_DISPLAYED_FILES = 500;
+const PROGRESS_INTERVAL = 200;
+const SAVE_INTERVAL = 500;
 
 const MEDIA_EXTENSIONS = {
   video: [
@@ -68,8 +77,88 @@ const EXTENSION_CATEGORY = new Map(
   ),
 );
 
-const MAX_DISPLAYED_FILES = 500;
-const PROGRESS_INTERVAL = 200;
+function openDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = () => {
+      const database = request.result;
+
+      if (!database.objectStoreNames.contains(STORE_NAME)) {
+        const store = database.createObjectStore(STORE_NAME, {
+          keyPath: "id",
+        });
+
+        store.createIndex("updatedAt", "updatedAt");
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function saveScan(scan) {
+  const database = await openDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    transaction.objectStore(STORE_NAME).put(scan);
+
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error);
+    };
+  });
+}
+
+async function getAllScans() {
+  const database = await openDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readonly");
+    const request = transaction.objectStore(STORE_NAME).getAll();
+
+    request.onsuccess = () => {
+      database.close();
+
+      resolve(
+        request.result.sort(
+          (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt),
+        ),
+      );
+    };
+
+    request.onerror = () => {
+      database.close();
+      reject(request.error);
+    };
+  });
+}
+
+async function deleteScan(id) {
+  const database = await openDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    transaction.objectStore(STORE_NAME).delete(id);
+
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error);
+    };
+  });
+}
 
 function getExtension(filename) {
   const index = filename.lastIndexOf(".");
@@ -88,8 +177,8 @@ function formatBytes(value) {
   return `${(value / 1024 ** index).toFixed(index === 0 ? 0 : 2)} ${units[index]}`;
 }
 
-function formatDate(timestamp) {
-  return timestamp ? new Date(timestamp).toLocaleString() : "—";
+function formatDate(value) {
+  return value ? new Date(value).toLocaleString() : "—";
 }
 
 function formatDuration(seconds) {
@@ -97,35 +186,35 @@ function formatDuration(seconds) {
   const minutes = Math.floor((seconds % 3600) / 60);
   const remainingSeconds = seconds % 60;
 
-  if (hours) {
-    return `${hours}h ${minutes}m ${remainingSeconds}s`;
-  }
-
-  if (minutes) {
-    return `${minutes}m ${remainingSeconds}s`;
-  }
-
+  if (hours) return `${hours}h ${minutes}m ${remainingSeconds}s`;
+  if (minutes) return `${minutes}m ${remainingSeconds}s`;
   return `${remainingSeconds}s`;
 }
 
 function escapeCsv(value) {
-  const text = String(value ?? "");
-  return `"${text.replace(/"/g, '""')}"`;
+  return `"${String(value ?? "").replace(/"/g, '""')}"`;
 }
 
 export default function Scanner() {
   const cancelled = useRef(false);
   const inventoryRef = useRef([]);
   const scanStartedAt = useRef(null);
+  const activeScanId = useRef(null);
+  const activeScanCreatedAt = useRef(null);
+  const activeDriveName = useRef("");
 
   const [scanning, setScanning] = useState(false);
   const [driveName, setDriveName] = useState("");
   const [currentFolder, setCurrentFolder] = useState("");
   const [status, setStatus] = useState("Not started");
   const [error, setError] = useState("");
+  const [storageError, setStorageError] = useState("");
   const [search, setSearch] = useState("");
   const [files, setFiles] = useState([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [history, setHistory] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [selectedScanId, setSelectedScanId] = useState(null);
 
   const [stats, setStats] = useState({
     filesVisited: 0,
@@ -136,6 +225,54 @@ export default function Scanner() {
   });
 
   const supported = typeof window.showDirectoryPicker === "function";
+
+  async function refreshHistory() {
+    try {
+      const scans = await getAllScans();
+
+      // Repair old records using the drive name stored in file paths.
+      const repairedScans = scans.map((scan) => {
+        const firstFile = scan.files?.[0];
+        const relativePath = firstFile?.relativePath;
+        const fullPath = firstFile?.path;
+
+        if (relativePath && fullPath) {
+          const suffix = `/${relativePath}`;
+
+          if (fullPath.endsWith(suffix)) {
+            const inferredName = fullPath.slice(0, -suffix.length);
+
+            if (inferredName && inferredName !== scan.driveName) {
+              return {
+                ...scan,
+                driveName: inferredName,
+              };
+            }
+          }
+        }
+
+        return scan;
+      });
+
+      // Persist repaired records so the correction survives refreshes.
+      await Promise.all(
+        repairedScans
+          .filter((scan, index) => scan !== scans[index])
+          .map((scan) => saveScan(scan)),
+      );
+
+      setHistory(repairedScans);
+      setStorageError("");
+    } catch (err) {
+      setStorageError(`Could not read local scan history: ${err.message}`);
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshHistory();
+  }, []);
 
   useEffect(() => {
     if (!scanning) return undefined;
@@ -151,17 +288,38 @@ export default function Scanner() {
     return () => window.clearInterval(timer);
   }, [scanning]);
 
+  async function persistInventory(scanStatus, currentStats, records) {
+    if (!activeScanId.current) return;
+
+    const scan = {
+      id: activeScanId.current,
+      driveName: activeDriveName.current,
+      createdAt: activeScanCreatedAt.current,
+      updatedAt: new Date().toISOString(),
+      status: scanStatus,
+      stats: { ...currentStats },
+      files: [...records],
+    };
+
+    await saveScan(scan);
+  }
+
   async function startScan() {
     if (!supported || scanning) return;
 
     setError("");
+    setStorageError("");
     setFiles([]);
     setSearch("");
     setDriveName("");
     setCurrentFolder("");
     setElapsedSeconds(0);
+    setSelectedScanId(null);
 
     inventoryRef.current = [];
+    activeScanId.current = null;
+    activeDriveName.current = "";
+    activeScanCreatedAt.current = null;
 
     setStats({
       filesVisited: 0,
@@ -176,9 +334,7 @@ export default function Scanner() {
     let root;
 
     try {
-      root = await window.showDirectoryPicker({
-        mode: "read",
-      });
+      root = await window.showDirectoryPicker({ mode: "read" });
     } catch (err) {
       if (err.name !== "AbortError") {
         setError(err.message || "Could not open the selected directory.");
@@ -196,31 +352,61 @@ export default function Scanner() {
       errors: 0,
     };
 
-    setDriveName(root.name);
+    const scanId = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+
+    const browserDriveName = (root.name || "").trim();
+
+    const driveNameForScan =
+      browserDriveName ||
+      window
+        .prompt(
+          "The browser did not provide a drive name. Enter a name to identify this drive:",
+          "",
+        )
+        ?.trim() ||
+      `Unnamed drive (${new Date().toLocaleString()})`;
+
+    // Set refs synchronously before the first persistence operation.
+    activeScanId.current = scanId;
+    activeScanCreatedAt.current = createdAt;
+    activeDriveName.current = driveNameForScan;
+
+    setDriveName(driveNameForScan);
     setScanning(true);
     setStatus("Scanning");
     scanStartedAt.current = Date.now();
 
-    function updateProgress() {
+    let lastSavedCount = 0;
+
+    async function saveCheckpoint() {
       setStats({ ...totals });
       setFiles(records.slice(0, MAX_DISPLAYED_FILES));
+
+      try {
+        await persistInventory("Scanning", totals, records);
+
+        lastSavedCount = totals.filesVisited;
+        setStorageError("");
+      } catch (err) {
+        setStorageError(
+          `Local save failed: ${err.message}. Keep this page open until the scan finishes.`,
+        );
+      }
     }
 
-    // Iterative traversal avoids deep recursive calls on large folder trees.
-    const directoryStack = [
-      {
-        handle: root,
-        relativePath: "",
-      },
-    ];
+    const directoryStack = [{ handle: root, relativePath: "" }];
 
     try {
+      // Save an initial record so the scan appears in history immediately.
+      await persistInventory("Scanning", totals, records);
+
       while (directoryStack.length > 0 && !cancelled.current) {
         const current = directoryStack.pop();
 
         totals.directories += 1;
 
-        setCurrentFolder(current.relativePath || root.name);
+        setCurrentFolder(current.relativePath || driveNameForScan);
 
         try {
           for await (const [name, handle] of current.handle.entries()) {
@@ -249,17 +435,16 @@ export default function Scanner() {
               try {
                 const file = await handle.getFile();
 
-                const record = {
+                records.push({
                   name: file.name,
-                  path: `${root.name}/${relativePath}`,
+                  path: `${driveNameForScan}/${relativePath}`,
                   relativePath,
                   extension: extension.toUpperCase(),
                   category,
                   size: file.size,
                   lastModified: file.lastModified,
-                };
+                });
 
-                records.push(record);
                 inventoryRef.current = records;
 
                 totals.mediaFiles += 1;
@@ -270,35 +455,45 @@ export default function Scanner() {
             }
 
             if (totals.filesVisited % PROGRESS_INTERVAL === 0) {
-              updateProgress();
+              setStats({ ...totals });
+              setFiles(records.slice(0, MAX_DISPLAYED_FILES));
 
-              // Give the browser time to render and respond to Stop.
+              if (totals.filesVisited - lastSavedCount >= SAVE_INTERVAL) {
+                await saveCheckpoint();
+              }
+
               await new Promise((resolve) => setTimeout(resolve, 0));
             }
           }
         } catch {
-          // An inaccessible folder should not prevent scanning other folders.
           totals.errors += 1;
         }
 
-        updateProgress();
+        setStats({ ...totals });
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
 
-      updateProgress();
+      const finalStatus = cancelled.current ? "Stopped" : "Complete";
 
-      if (cancelled.current) {
-        setStatus("Stopped");
-      } else {
-        setStatus("Complete");
-        setCurrentFolder("Scan completed");
-      }
+      setStatus(finalStatus);
+      setCurrentFolder(cancelled.current ? "Scan stopped" : "Scan completed");
+
+      setStats({ ...totals });
+      setFiles(records.slice(0, MAX_DISPLAYED_FILES));
+
+      await persistInventory(finalStatus, totals, records);
+      await refreshHistory();
     } catch (err) {
       setError(err.message || "The scan could not be completed.");
       setStatus("Failed");
+
+      try {
+        await persistInventory("Failed", totals, records);
+        await refreshHistory();
+      } catch (saveErr) {
+        setStorageError(`Could not save the failed scan: ${saveErr.message}`);
+      }
     } finally {
-      setStats({ ...totals });
-      setFiles(records.slice(0, MAX_DISPLAYED_FILES));
       setScanning(false);
 
       if (scanStartedAt.current) {
@@ -312,6 +507,64 @@ export default function Scanner() {
   function stopScan() {
     cancelled.current = true;
     setStatus("Stopping…");
+  }
+
+  function openSavedScan(scan) {
+    if (scanning) return;
+
+    activeScanId.current = scan.id;
+    activeScanCreatedAt.current = scan.createdAt;
+    activeDriveName.current = scan.driveName || "";
+
+    setSelectedScanId(scan.id);
+    setDriveName(scan.driveName || "");
+    setFiles(scan.files.slice(0, MAX_DISPLAYED_FILES));
+    inventoryRef.current = scan.files;
+    setStats(scan.stats);
+    setStatus(scan.status);
+    setSearch("");
+    setError("");
+    setCurrentFolder("Saved inventory");
+    setElapsedSeconds(0);
+  }
+
+  async function removeSavedScan(scan) {
+    if (scanning) return;
+
+    const confirmed = window.confirm(
+      `Delete the saved scan of "${scan.driveName}"? This only deletes its local inventory record.`,
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await deleteScan(scan.id);
+
+      if (selectedScanId === scan.id) {
+        activeScanId.current = null;
+        activeDriveName.current = "";
+        activeScanCreatedAt.current = null;
+
+        setSelectedScanId(null);
+        setFiles([]);
+        inventoryRef.current = [];
+        setDriveName("");
+        setCurrentFolder("");
+        setStatus("Not started");
+
+        setStats({
+          filesVisited: 0,
+          mediaFiles: 0,
+          directories: 0,
+          totalBytes: 0,
+          errors: 0,
+        });
+      }
+
+      await refreshHistory();
+    } catch (err) {
+      setStorageError(`Could not delete scan: ${err.message}`);
+    }
   }
 
   function exportCsv() {
@@ -344,7 +597,9 @@ export default function Scanner() {
       ...rows.map((row) => row.map(escapeCsv).join(",")),
     ].join("\r\n");
 
-    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\uFEFF", csv], {
+      type: "text/csv;charset=utf-8;",
+    });
 
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -375,30 +630,30 @@ export default function Scanner() {
     <>
       <PageHead
         title="Browser scanner"
-        description="Scan a connected drive or selected folder and inspect its media inventory."
+        description="Scan drives, save inventories locally and review previous scans."
       />
 
       {!supported && (
         <Message error>
-          Your browser does not support the File System Access API. Please use
-          an up-to-date version of Google Chrome or Microsoft Edge.
+          Please use an up-to-date version of Google Chrome or Microsoft Edge.
         </Message>
       )}
 
       {error && <Message error>{error}</Message>}
+      {storageError && <Message error>{storageError}</Message>}
 
       <section className="panel stack mb-6">
         <div className="flex items-center gap-3">
           <HardDrive size={26} />
           <div>
-            <h2>Drive selection</h2>
+            <h2>Drive scanning</h2>
             <p className="muted text-sm">
-              Select the root directory of an external drive or any folder.
+              Select the root directory of an external drive or folder.
             </p>
           </div>
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex gap-3 flex-wrap">
           <button
             className="button"
             type="button"
@@ -419,28 +674,32 @@ export default function Scanner() {
               Stop scan
             </button>
           )}
+
+          <button
+            className="button secondary"
+            type="button"
+            onClick={exportCsv}
+            disabled={!inventoryRef.current.length}
+          >
+            <Download size={17} />
+            Export inventory
+          </button>
         </div>
 
         {driveName && (
           <p className="text-sm">
-            <strong>Selected directory:</strong> {driveName}
+            <strong>Selected drive:</strong> {driveName}
           </p>
         )}
 
-        <p className="muted text-sm">
+        <p className="text-sm">
           Status: <strong>{status}</strong>
         </p>
 
         {scanning && (
-          <div className="stack">
-            <p className="text-sm">
-              <strong>Current folder:</strong> {currentFolder || "Starting…"}
-            </p>
-            <p className="text-sm muted">
-              The scanner is working. It periodically updates this information
-              while traversing the selected directory.
-            </p>
-          </div>
+          <p className="text-sm">
+            <strong>Current folder:</strong> {currentFolder || "Starting…"}
+          </p>
         )}
 
         <p className="muted text-sm">
@@ -448,8 +707,8 @@ export default function Scanner() {
         </p>
 
         <p className="muted text-sm">
-          Read-only access. No media files are uploaded, moved, renamed or
-          deleted.
+          Scan metadata is saved locally in this browser. Media files are never
+          uploaded.
         </p>
       </section>
 
@@ -478,46 +737,121 @@ export default function Scanner() {
       {stats.errors > 0 && (
         <p className="muted text-sm mt-4">
           <AlertTriangle size={15} /> {stats.errors} folder or file access
-          errors occurred.
+          errors.
         </p>
       )}
 
       <section className="panel stack mt-6">
         <div className="flex justify-between items-center gap-3">
           <div>
-            <h2>Discovered media files</h2>
+            <h2>
+              <History size={19} /> Scan history
+            </h2>
             <p className="muted text-sm">
-              {stats.mediaFiles.toLocaleString()} matching media files found.
+              Saved inventories stored in this browser.
             </p>
           </div>
-
-          <ScanSearch size={24} />
-        </div>
-
-        <div className="flex gap-3 flex-wrap">
-          <input
-            type="search"
-            placeholder="Search filename, path or category…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            aria-label="Search discovered media files"
-          />
 
           <button
             className="button secondary"
             type="button"
-            onClick={exportCsv}
-            disabled={inventoryRef.current.length === 0}
+            onClick={refreshHistory}
+            disabled={loadingHistory}
+            title="Refresh scan history"
           >
-            <Download size={17} />
-            Export complete CSV
+            <RefreshCw size={16} />
+            Refresh
           </button>
         </div>
 
+        {loadingHistory ? (
+          <p className="muted">Loading scan history…</p>
+        ) : history.length === 0 ? (
+          <div className="empty">
+            No saved scans yet. Complete your first scan to create history.
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Drive</th>
+                  <th>Status</th>
+                  <th>Media files</th>
+                  <th>Total size</th>
+                  <th>Last updated</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {history.map((scan) => (
+                  <tr key={scan.id}>
+                    <td>
+                      {scan.driveName?.trim() ||
+                        `Unnamed drive (${formatDate(scan.createdAt)})`}
+                    </td>
+                    <td>{scan.status}</td>
+                    <td>{scan.stats.mediaFiles.toLocaleString()}</td>
+                    <td>{formatBytes(scan.stats.totalBytes)}</td>
+                    <td>{formatDate(scan.updatedAt)}</td>
+                    <td>
+                      <div className="flex gap-2">
+                        <button
+                          className="button secondary"
+                          type="button"
+                          onClick={() => openSavedScan(scan)}
+                          disabled={scanning}
+                        >
+                          Open
+                        </button>
+
+                        <button
+                          className="icon-button"
+                          type="button"
+                          onClick={() => removeSavedScan(scan)}
+                          disabled={scanning}
+                          title="Delete saved scan"
+                          aria-label={`Delete scan of ${scan.driveName}`}
+                        >
+                          <Trash2 size={17} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel stack mt-6">
+        <div className="flex justify-between items-center gap-3">
+          <div>
+            <h2>
+              <ScanSearch size={19} /> Media inventory
+            </h2>
+            <p className="muted text-sm">
+              {stats.mediaFiles.toLocaleString()} media files in the selected
+              inventory.
+            </p>
+          </div>
+          <HardDrive size={24} />
+        </div>
+
+        <input
+          type="search"
+          placeholder="Search filename, path or category…"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          aria-label="Search discovered media files"
+        />
+
         {stats.mediaFiles > MAX_DISPLAYED_FILES && (
           <p className="muted text-sm">
-            Showing up to the first {MAX_DISPLAYED_FILES} matching files. The
-            CSV export contains the complete discovered inventory.
+            Showing up to the first {MAX_DISPLAYED_FILES} records. Export
+            inventory to get the complete list.
           </p>
         )}
 
@@ -553,9 +887,7 @@ export default function Scanner() {
           <div className="empty">
             {scanning
               ? "Scanning for media files…"
-              : status === "Complete"
-                ? "No supported media files were found."
-                : "Select a drive to begin scanning."}
+              : "Select a drive or open a saved inventory."}
           </div>
         )}
       </section>
