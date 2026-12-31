@@ -2,35 +2,104 @@
 
 Base URL locally: http://127.0.0.1:5000/api.
 
-Login returns `{token,user}`. Send `Authorization: Bearer YOUR_TOKEN` with every subsequent request. JSON bodies use Content-Type: application/json. Errors use `{message}`. The token expires in eight hours.
+## Authentication
 
-| Method              | Path                            | Access / result                                                         |
-| ------------------- | ------------------------------- | ----------------------------------------------------------------------- |
-| GET                 | /health                         | Public liveness check                                                   |
-| POST                | /auth/login                     | Email/password; returns token/user                                      |
-| POST                | /auth/logout                    | Revoke current session; 204                                             |
-| GET                 | /auth/me                        | Current active user                                                     |
-| GET                 | /dashboard                      | Counts, storage summary and recent drives; active user count admin-only |
-| GET                 | /projects                       | Paginated `{items,total,page,limit}`                                    |
-| POST                | /projects                       | Any staff role; creator is taken from authenticated user                |
-| GET                 | /projects/:id                   | Authenticated project details and locations/tags                        |
-| PATCH               | /projects/:id                   | Admin or creator; update supplied metadata/locations/tags atomically    |
-| DELETE              | /projects/:id                   | Admin; removes database record and thumbnail, not physical media        |
-| POST                | /projects/:id/thumbnail         | Admin/creator; multipart field `thumbnail`                              |
-| GET                 | /projects/:id/thumbnail         | Authenticated image response                                            |
-| DELETE              | /projects/:id/thumbnail         | Admin/creator; 204                                                      |
-| GET                 | /storage-devices                | All registered drives and project counts                                |
-| GET                 | /storage-devices/:id            | One drive                                                               |
-| POST                | /storage-devices                | Admin; create a storage device                                          |
-| PATCH               | /storage-devices/:id            | Admin; update supplied device fields                                    |
-| DELETE              | /storage-devices/:id            | Admin; referenced devices cannot be deleted                             |
-| GET                 | /users                          | Admin; no password hashes returned                                      |
-| POST                | /users                          | Admin; create user with password                                        |
-| PATCH               | /users/:id                      | Admin; edit/reset/deactivate; no self-demotion/deactivation             |
-| GET                 | /tags, /event-types             | Any authenticated user                                                  |
-| POST / PUT / DELETE | /tags[/:id], /event-types[/:id] | Admin; labels in use cannot be deleted                                  |
+Authentication uses an HttpOnly session cookie.
 
-Locations are edited as part of the project payload, not through separate location endpoints; this preserves the one-primary rule atomically.
+The login endpoint returns the authenticated user and a CSRF token.
+The JWT session token is stored in an HttpOnly cookie and is not exposed
+to JavaScript.
+
+The browser must send credentials with API requests.
+
+Unsafe methods (POST, PUT, PATCH and DELETE) require the
+`X-CSRF-Token` header. The value must match the CSRF cookie.
+
+The session expires after 30 minutes.
+
+### Authentication endpoints
+
+| Method | Path         | Purpose                               |
+| ------ | ------------ | ------------------------------------- |
+| GET    | /auth/csrf   | Obtain CSRF token                     |
+| POST   | /auth/login  | Authenticate using email and password |
+| GET    | /auth/me     | Retrieve current authenticated user   |
+| POST   | /auth/logout | Revoke current session                |
+
+Login response:
+
+```json
+{
+  "csrfToken": "example-csrf-token",
+  "user": {
+    "id": 1,
+    "name": "Administrator",
+    "email": "admin@example.com",
+    "role": "admin"
+  }
+}
+```
+
+## Authorization
+
+- Administrators can edit all projects.
+- Project creators can edit their own projects.
+- Other staff can view projects but cannot edit projects created by others.
+- Only administrators can manage users and storage devices.
+- Only administrators can manage tags and event types.
+
+## Project endpoints
+
+| Method | Path                    | Access                           |
+| ------ | ----------------------- | -------------------------------- |
+| GET    | /projects               | Authenticated                    |
+| POST   | /projects               | Authenticated staff              |
+| GET    | /projects/:id           | Authenticated                    |
+| PATCH  | /projects/:id           | Administrator or project creator |
+| DELETE | /projects/:id           | Administrator                    |
+| POST   | /projects/:id/thumbnail | Administrator or project creator |
+| GET    | /projects/:id/thumbnail | Authenticated                    |
+| DELETE | /projects/:id/thumbnail | Administrator or project creator |
+
+## Storage device endpoints
+
+| Method | Path                 | Access        |
+| ------ | -------------------- | ------------- |
+| GET    | /storage-devices     | Authenticated |
+| GET    | /storage-devices/:id | Authenticated |
+| POST   | /storage-devices     | Administrator |
+| PATCH  | /storage-devices/:id | Administrator |
+| DELETE | /storage-devices/:id | Administrator |
+
+## User endpoints
+
+| Method | Path                     | Access        |
+| ------ | ------------------------ | ------------- |
+| GET    | /users                   | Administrator |
+| POST   | /users                   | Administrator |
+| PATCH  | /users/:id               | Administrator |
+| DELETE | /users/:id/reset-request | Administrator |
+
+## Catalog endpoints
+
+| Method | Path             | Access        |
+| ------ | ---------------- | ------------- |
+| GET    | /tags            | Authenticated |
+| POST   | /tags            | Administrator |
+| PUT    | /tags/:id        | Administrator |
+| DELETE | /tags/:id        | Administrator |
+| GET    | /event-types     | Authenticated |
+| POST   | /event-types     | Administrator |
+| PUT    | /event-types/:id | Administrator |
+| DELETE | /event-types/:id | Administrator |
+
+## Search
+
+Example:
+
+`GET /projects?q=Abel&event_type_id=1&storage_device_id=2&tag_id=1&type=HDD&status=active&from=2026-01-01&to=2026-12-31&page=1&limit=20`
+
+All filters are optional.
 
 ## Project payload
 
@@ -48,32 +117,21 @@ Locations are edited as part of the project payload, not through separate locati
       "storage_device_id": 1,
       "folder_path": "Wedding/2026/Abel_Hana",
       "copy_type": "primary"
-    },
-    {
-      "storage_device_id": 2,
-      "folder_path": "Backup/2026/Abel_Hana",
-      "copy_type": "backup"
     }
   ]
 }
 ```
 
-Use actual IDs returned by your catalog endpoints. Example IDs are illustrative.
-
-## Search
-
-`GET /projects?q=Abel&event_type_id=1&storage_device_id=2&tag_id=1&type=HDD&status=active&from=2026-01-01&to=2026-12-31&page=1&limit=20`
-
-All filters optional. Date range refers to event_date. Status/type refer to the matching device. Multiple location filters must match the same location. Results include both project locations; EXISTS subqueries avoid duplicate projects. Text search treats SQL wildcard characters literally and uses parameterized queries.
-
-## Device payload
-
-`name`, `type` (HDD/SSD), `capacity` (integer bytes), `used_space` (integer bytes), `status` (active/inactive/maintenance), `serial_number`, `notes`.
-
-## User payload
-
-`name`, `email`, `role` (admin/cinematographer/editor), `is_active` (boolean), `password` (required on create; omit on update to retain). A password reset revokes all that user's sessions.
-
 ## Status codes
 
-200 successful read/update/login; 201 created; 204 deleted/logged out; 400 validation; 401 authentication; 403 authorization; 404 absent record; 409 duplicate or relational conflict; 413 oversized JSON; 429 throttled; 500 unexpected error.
+- 200: Successful request
+- 201: Record created
+- 204: Record deleted or session logged out
+- 400: Validation error
+- 401: Authentication required or session expired
+- 403: Permission or CSRF validation failed
+- 404: Record not found
+- 409: Duplicate or relational conflict
+- 413: Request too large
+- 429: Rate limit exceeded
+- 500: Unexpected server error
