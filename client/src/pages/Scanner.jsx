@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FolderSearch,
   HardDrive,
   ScanSearch,
   Square,
   AlertTriangle,
+  Download,
+  FileSpreadsheet,
 } from "lucide-react";
 import { PageHead, Message } from "../components/UI";
 
@@ -67,15 +69,15 @@ const EXTENSION_CATEGORY = new Map(
 );
 
 const MAX_DISPLAYED_FILES = 500;
+const PROGRESS_INTERVAL = 200;
 
 function getExtension(filename) {
   const index = filename.lastIndexOf(".");
-
   return index >= 0 ? filename.slice(index + 1).toLowerCase() : "";
 }
 
 function formatBytes(value) {
-  if (value === 0) return "0 B";
+  if (!value) return "0 B";
 
   const units = ["B", "KB", "MB", "GB", "TB"];
   const index = Math.min(
@@ -87,20 +89,43 @@ function formatBytes(value) {
 }
 
 function formatDate(timestamp) {
-  if (!timestamp) return "—";
+  return timestamp ? new Date(timestamp).toLocaleString() : "—";
+}
 
-  return new Date(timestamp).toLocaleString();
+function formatDuration(seconds) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+
+  if (hours) {
+    return `${hours}h ${minutes}m ${remainingSeconds}s`;
+  }
+
+  if (minutes) {
+    return `${minutes}m ${remainingSeconds}s`;
+  }
+
+  return `${remainingSeconds}s`;
+}
+
+function escapeCsv(value) {
+  const text = String(value ?? "");
+  return `"${text.replace(/"/g, '""')}"`;
 }
 
 export default function Scanner() {
   const cancelled = useRef(false);
+  const inventoryRef = useRef([]);
+  const scanStartedAt = useRef(null);
 
   const [scanning, setScanning] = useState(false);
   const [driveName, setDriveName] = useState("");
+  const [currentFolder, setCurrentFolder] = useState("");
   const [status, setStatus] = useState("Not started");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [files, setFiles] = useState([]);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const [stats, setStats] = useState({
     filesVisited: 0,
@@ -112,6 +137,20 @@ export default function Scanner() {
 
   const supported = typeof window.showDirectoryPicker === "function";
 
+  useEffect(() => {
+    if (!scanning) return undefined;
+
+    const timer = window.setInterval(() => {
+      if (scanStartedAt.current) {
+        setElapsedSeconds(
+          Math.floor((Date.now() - scanStartedAt.current) / 1000),
+        );
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [scanning]);
+
   async function startScan() {
     if (!supported || scanning) return;
 
@@ -119,6 +158,10 @@ export default function Scanner() {
     setFiles([]);
     setSearch("");
     setDriveName("");
+    setCurrentFolder("");
+    setElapsedSeconds(0);
+
+    inventoryRef.current = [];
 
     setStats({
       filesVisited: 0,
@@ -133,7 +176,6 @@ export default function Scanner() {
     let root;
 
     try {
-      // The browser requires this picker to be opened by a user action.
       root = await window.showDirectoryPicker({
         mode: "read",
       });
@@ -141,15 +183,10 @@ export default function Scanner() {
       if (err.name !== "AbortError") {
         setError(err.message || "Could not open the selected directory.");
       }
-
       return;
     }
 
-    setDriveName(root.name);
-    setScanning(true);
-    setStatus("Scanning");
-
-    const result = [];
+    const records = [];
 
     const totals = {
       filesVisited: 0,
@@ -159,87 +196,169 @@ export default function Scanner() {
       errors: 0,
     };
 
+    setDriveName(root.name);
+    setScanning(true);
+    setStatus("Scanning");
+    scanStartedAt.current = Date.now();
+
     function updateProgress() {
       setStats({ ...totals });
+      setFiles(records.slice(0, MAX_DISPLAYED_FILES));
     }
 
-    async function walkDirectory(directory, relativePath = "") {
-      if (cancelled.current) return;
+    // Iterative traversal avoids deep recursive calls on large folder trees.
+    const directoryStack = [
+      {
+        handle: root,
+        relativePath: "",
+      },
+    ];
 
-      totals.directories += 1;
+    try {
+      while (directoryStack.length > 0 && !cancelled.current) {
+        const current = directoryStack.pop();
 
-      try {
-        for await (const [name, handle] of directory.entries()) {
-          if (cancelled.current) return;
+        totals.directories += 1;
 
-          const currentPath = relativePath ? `${relativePath}/${name}` : name;
+        setCurrentFolder(current.relativePath || root.name);
 
-          if (handle.kind === "directory") {
-            await walkDirectory(handle, currentPath);
-            continue;
-          }
+        try {
+          for await (const [name, handle] of current.handle.entries()) {
+            if (cancelled.current) break;
 
-          if (handle.kind !== "file") continue;
+            const relativePath = current.relativePath
+              ? `${current.relativePath}/${name}`
+              : name;
 
-          totals.filesVisited += 1;
+            if (handle.kind === "directory") {
+              directoryStack.push({
+                handle,
+                relativePath,
+              });
+              continue;
+            }
 
-          const extension = getExtension(name);
-          const category = EXTENSION_CATEGORY.get(extension);
+            if (handle.kind !== "file") continue;
 
-          if (category) {
-            try {
-              const file = await handle.getFile();
+            totals.filesVisited += 1;
 
-              totals.mediaFiles += 1;
-              totals.totalBytes += file.size;
+            const extension = getExtension(name);
+            const category = EXTENSION_CATEGORY.get(extension);
 
-              if (result.length < MAX_DISPLAYED_FILES) {
-                result.push({
-                  id: currentPath,
+            if (category) {
+              try {
+                const file = await handle.getFile();
+
+                const record = {
                   name: file.name,
-                  path: `${root.name}/${currentPath}`,
+                  path: `${root.name}/${relativePath}`,
+                  relativePath,
                   extension: extension.toUpperCase(),
                   category,
                   size: file.size,
                   lastModified: file.lastModified,
-                });
+                };
+
+                records.push(record);
+                inventoryRef.current = records;
+
+                totals.mediaFiles += 1;
+                totals.totalBytes += file.size;
+              } catch {
+                totals.errors += 1;
               }
-            } catch {
-              totals.errors += 1;
+            }
+
+            if (totals.filesVisited % PROGRESS_INTERVAL === 0) {
+              updateProgress();
+
+              // Give the browser time to render and respond to Stop.
+              await new Promise((resolve) => setTimeout(resolve, 0));
             }
           }
-
-          if (totals.filesVisited % 100 === 0) {
-            updateProgress();
-
-            // Allow the browser to update the interface during large scans.
-            await new Promise((resolve) => setTimeout(resolve, 0));
-          }
+        } catch {
+          // An inaccessible folder should not prevent scanning other folders.
+          totals.errors += 1;
         }
-      } catch {
-        // Continue scanning other folders if one folder cannot be read.
-        totals.errors += 1;
-      }
-    }
 
-    try {
-      await walkDirectory(root);
+        updateProgress();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
 
       updateProgress();
-      setFiles(result);
 
-      setStatus(cancelled.current ? "Stopped" : "Complete");
+      if (cancelled.current) {
+        setStatus("Stopped");
+      } else {
+        setStatus("Complete");
+        setCurrentFolder("Scan completed");
+      }
     } catch (err) {
       setError(err.message || "The scan could not be completed.");
       setStatus("Failed");
     } finally {
+      setStats({ ...totals });
+      setFiles(records.slice(0, MAX_DISPLAYED_FILES));
       setScanning(false);
+
+      if (scanStartedAt.current) {
+        setElapsedSeconds(
+          Math.floor((Date.now() - scanStartedAt.current) / 1000),
+        );
+      }
     }
   }
 
   function stopScan() {
     cancelled.current = true;
     setStatus("Stopping…");
+  }
+
+  function exportCsv() {
+    const records = inventoryRef.current;
+
+    if (!records.length) return;
+
+    const headers = [
+      "Filename",
+      "Relative Path",
+      "Category",
+      "Extension",
+      "Size Bytes",
+      "Size Readable",
+      "Last Modified",
+    ];
+
+    const rows = records.map((file) => [
+      file.name,
+      file.relativePath,
+      file.category,
+      file.extension,
+      file.size,
+      formatBytes(file.size),
+      file.lastModified ? new Date(file.lastModified).toISOString() : "",
+    ]);
+
+    const csv = [
+      headers.map(escapeCsv).join(","),
+      ...rows.map((row) => row.map(escapeCsv).join(",")),
+    ].join("\r\n");
+
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    const safeName = (driveName || "scan").replace(/[^a-z0-9_-]/gi, "_");
+
+    link.href = url;
+    link.download = `${safeName}_media_inventory.csv`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   const visibleFiles = files.filter((file) => {
@@ -312,9 +431,25 @@ export default function Scanner() {
           Status: <strong>{status}</strong>
         </p>
 
+        {scanning && (
+          <div className="stack">
+            <p className="text-sm">
+              <strong>Current folder:</strong> {currentFolder || "Starting…"}
+            </p>
+            <p className="text-sm muted">
+              The scanner is working. It periodically updates this information
+              while traversing the selected directory.
+            </p>
+          </div>
+        )}
+
         <p className="muted text-sm">
-          The browser only receives read permission. No media files are
-          uploaded, moved, renamed or deleted.
+          Elapsed time: <strong>{formatDuration(elapsedSeconds)}</strong>
+        </p>
+
+        <p className="muted text-sm">
+          Read-only access. No media files are uploaded, moved, renamed or
+          deleted.
         </p>
       </section>
 
@@ -359,18 +494,30 @@ export default function Scanner() {
           <ScanSearch size={24} />
         </div>
 
-        <input
-          type="search"
-          placeholder="Search filename, path or category…"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          aria-label="Search discovered media files"
-        />
+        <div className="flex gap-3 flex-wrap">
+          <input
+            type="search"
+            placeholder="Search filename, path or category…"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            aria-label="Search discovered media files"
+          />
+
+          <button
+            className="button secondary"
+            type="button"
+            onClick={exportCsv}
+            disabled={inventoryRef.current.length === 0}
+          >
+            <Download size={17} />
+            Export complete CSV
+          </button>
+        </div>
 
         {stats.mediaFiles > MAX_DISPLAYED_FILES && (
           <p className="muted text-sm">
-            Showing the first {MAX_DISPLAYED_FILES} files. The statistics
-            include all matching files found during the scan.
+            Showing up to the first {MAX_DISPLAYED_FILES} matching files. The
+            CSV export contains the complete discovered inventory.
           </p>
         )}
 
@@ -390,13 +537,13 @@ export default function Scanner() {
 
               <tbody>
                 {visibleFiles.map((file) => (
-                  <tr key={file.id}>
+                  <tr key={file.relativePath}>
                     <td>{file.name}</td>
                     <td>{file.category}</td>
                     <td>{file.extension}</td>
                     <td>{formatBytes(file.size)}</td>
                     <td>{formatDate(file.lastModified)}</td>
-                    <td>{file.path}</td>
+                    <td>{file.relativePath}</td>
                   </tr>
                 ))}
               </tbody>
@@ -404,9 +551,11 @@ export default function Scanner() {
           </div>
         ) : (
           <div className="empty">
-            {status === "Complete"
-              ? "No supported media files were found."
-              : "Select a drive to begin scanning."}
+            {scanning
+              ? "Scanning for media files…"
+              : status === "Complete"
+                ? "No supported media files were found."
+                : "Select a drive to begin scanning."}
           </div>
         )}
       </section>
