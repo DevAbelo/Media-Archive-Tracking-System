@@ -7,6 +7,7 @@ import Projects from "./pages/Projects";
 import ProjectForm from "./pages/ProjectForm";
 import ProjectDetail from "./pages/ProjectDetail";
 import Devices, { DeviceDetail } from "./pages/Devices";
+import Scanner from "./pages/Scanner";
 import { Labels, Users, Preferences } from "./pages/Settings";
 import { PreferencesProvider } from "./context/PreferencesContext";
 
@@ -19,7 +20,6 @@ function AdminOnly({ children }) {
 export default function App() {
   const { user, loading } = useAuth();
 
-  // Wait until the initial session check finishes.
   if (loading) {
     return (
       <div className="empty">
@@ -28,7 +28,6 @@ export default function App() {
     );
   }
 
-  // No valid session: show the login page.
   if (!user) {
     return <Login />;
   }
@@ -42,10 +41,15 @@ export default function App() {
           <Route path="projects/new" element={<ProjectForm key="new" />} />
           <Route path="projects/:id" element={<ProjectDetail />} />
           <Route path="projects/:id/edit" element={<ProjectForm />} />
+
           <Route path="devices" element={<Devices />} />
           <Route path="devices/:id" element={<DeviceDetail />} />
+
+          <Route path="scanner" element={<Scanner />} />
+
           <Route path="tags" element={<Labels />} />
           <Route path="preferences" element={<Preferences />} />
+
           <Route
             path="users"
             element={
@@ -54,6 +58,7 @@ export default function App() {
               </AdminOnly>
             }
           />
+
           <Route
             path="*"
             element={
