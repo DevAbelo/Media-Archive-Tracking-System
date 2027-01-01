@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FolderSearch,
   HardDrive,
@@ -9,13 +9,22 @@ import {
   History,
   Trash2,
   RefreshCw,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  FileVideo,
+  FileAudio,
+  FileImage,
+  File,
+  CheckSquare,
+  MinusSquare,
 } from "lucide-react";
 import { PageHead, Message } from "../components/UI";
 
 const DB_NAME = "buze-media-scanner";
 const DB_VERSION = 1;
 const STORE_NAME = "scans";
-const MAX_DISPLAYED_FILES = 500;
 const PROGRESS_INTERVAL = 200;
 const SAVE_INTERVAL = 500;
 
@@ -195,6 +204,282 @@ function escapeCsv(value) {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;
 }
 
+// Build a nested tree from the original relative file paths.
+function buildFileTree(records) {
+  const root = {
+    name: "Root",
+    path: "",
+    type: "folder",
+    children: new Map(),
+  };
+
+  for (const file of records) {
+    const parts = file.relativePath.split("/").filter(Boolean);
+    let current = root;
+
+    parts.forEach((part, index) => {
+      const isFile = index === parts.length - 1;
+      const path = parts.slice(0, index + 1).join("/");
+
+      if (!current.children.has(part)) {
+        current.children.set(
+          part,
+          isFile
+            ? {
+                name: part,
+                path,
+                type: "file",
+                file,
+              }
+            : {
+                name: part,
+                path,
+                type: "folder",
+                children: new Map(),
+              },
+        );
+      }
+
+      const next = current.children.get(part);
+
+      if (!isFile) {
+        current = next;
+      }
+    });
+  }
+
+  function prepare(node) {
+    if (node.type === "file") {
+      node.fileCount = 1;
+      node.totalBytes = node.file.size;
+      return;
+    }
+
+    node.children = [...node.children.values()].sort((a, b) => {
+      if (a.type !== b.type) {
+        return a.type === "folder" ? -1 : 1;
+      }
+
+      return a.name.localeCompare(b.name, undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+    });
+
+    node.fileCount = 0;
+    node.totalBytes = 0;
+
+    for (const child of node.children) {
+      prepare(child);
+      node.fileCount += child.fileCount;
+      node.totalBytes += child.totalBytes;
+    }
+  }
+
+  prepare(root);
+  return root;
+}
+
+function getDescendantPaths(node) {
+  if (node.type === "file") {
+    return [node.file.relativePath];
+  }
+
+  return node.children.flatMap(getDescendantPaths);
+}
+
+function getNodeSelection(node, selectedPaths) {
+  if (node.type === "file") {
+    const checked = selectedPaths.has(node.file.relativePath);
+
+    return {
+      checked,
+      indeterminate: false,
+      selectedCount: checked ? 1 : 0,
+    };
+  }
+
+  let selectedCount = 0;
+
+  for (const child of node.children) {
+    selectedCount += getNodeSelection(child, selectedPaths).selectedCount;
+  }
+
+  return {
+    checked: node.fileCount > 0 && selectedCount === node.fileCount,
+    indeterminate: selectedCount > 0 && selectedCount < node.fileCount,
+    selectedCount,
+  };
+}
+
+function getFileIcon(category) {
+  if (category === "video") return FileVideo;
+  if (category === "audio") return FileAudio;
+  if (category === "image") return FileImage;
+  return File;
+}
+
+function SelectionCheckbox({ checked, indeterminate, onChange, label }) {
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      ref={(element) => {
+        if (element) {
+          element.indeterminate = indeterminate;
+        }
+      }}
+      onChange={onChange}
+      aria-label={label}
+    />
+  );
+}
+
+function FileTreeNode({
+  node,
+  selectedPaths,
+  onToggleSelection,
+  search,
+  depth = 0,
+  expandedPaths,
+  onToggleExpanded,
+}) {
+  const [showDetails, setShowDetails] = useState(false);
+
+  const selection = getNodeSelection(node, selectedPaths);
+
+  const matchesSearch = (currentNode) => {
+    if (!search) return true;
+
+    if (currentNode.name.toLowerCase().includes(search)) return true;
+
+    if (currentNode.type === "file") {
+      return (
+        currentNode.file.category.toLowerCase().includes(search) ||
+        currentNode.file.extension.toLowerCase().includes(search)
+      );
+    }
+
+    return currentNode.children.some(matchesSearch);
+  };
+
+  if (!matchesSearch(node)) return null;
+
+  const expanded = Boolean(search) || expandedPaths.has(node.path);
+
+  if (node.type === "file") {
+    const Icon = getFileIcon(node.file.category);
+
+    return (
+      <div
+        className="flex items-center gap-2 py-2 border-b"
+        style={{ paddingLeft: `${depth * 22 + 8}px` }}
+      >
+        <span className="w-5 shrink-0" />
+
+        <SelectionCheckbox
+          checked={selection.checked}
+          indeterminate={false}
+          onChange={() => onToggleSelection(node)}
+          label={`Select ${node.name}`}
+        />
+
+        <Icon size={17} className="shrink-0 muted" />
+
+        <div className="min-w-0 flex-1">
+          <div className="font-medium break-all">{node.name}</div>
+          <div className="muted text-xs">
+            {node.file.extension} · {node.file.category} ·{" "}
+            {formatBytes(node.file.size)}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="icon-button"
+          onClick={() => setShowDetails((value) => !value)}
+          title="Show file details"
+          aria-label={`Show details for ${node.name}`}
+        >
+          <ScanSearch size={15} />
+        </button>
+
+        {showDetails && (
+          <div className="text-xs muted">
+            Modified: {formatDate(node.file.lastModified)}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div
+        className="flex items-center gap-2 py-2 border-b"
+        style={{ paddingLeft: `${depth * 22 + 8}px` }}
+      >
+        <button
+          type="button"
+          className="icon-button shrink-0"
+          onClick={() => onToggleExpanded(node.path)}
+          aria-label={
+            expanded ? `Collapse ${node.name}` : `Expand ${node.name}`
+          }
+        >
+          {expanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+        </button>
+
+        <SelectionCheckbox
+          checked={selection.checked}
+          indeterminate={selection.indeterminate}
+          onChange={() => onToggleSelection(node)}
+          label={`Select folder ${node.name}`}
+        />
+
+        {expanded ? (
+          <FolderOpen size={18} className="shrink-0" />
+        ) : (
+          <Folder size={18} className="shrink-0" />
+        )}
+
+        <button
+          type="button"
+          className="text-left flex-1 min-w-0"
+          onClick={() => onToggleExpanded(node.path)}
+        >
+          <span className="font-medium break-all">{node.name}</span>
+        </button>
+
+        <span className="muted text-xs whitespace-nowrap">
+          {node.fileCount.toLocaleString()} files
+        </span>
+
+        <span className="muted text-xs whitespace-nowrap">
+          {formatBytes(node.totalBytes)}
+        </span>
+      </div>
+
+      {expanded && (
+        <div>
+          {node.children.map((child) => (
+            <FileTreeNode
+              key={child.path}
+              node={child}
+              selectedPaths={selectedPaths}
+              onToggleSelection={onToggleSelection}
+              search={search}
+              depth={depth + 1}
+              expandedPaths={expandedPaths}
+              onToggleExpanded={onToggleExpanded}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Scanner() {
   const cancelled = useRef(false);
   const inventoryRef = useRef([]);
@@ -216,6 +501,9 @@ export default function Scanner() {
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [selectedScanId, setSelectedScanId] = useState(null);
 
+  const [selectedPaths, setSelectedPaths] = useState(() => new Set());
+  const [expandedPaths, setExpandedPaths] = useState(() => new Set([""]));
+
   const [stats, setStats] = useState({
     filesVisited: 0,
     mediaFiles: 0,
@@ -226,11 +514,28 @@ export default function Scanner() {
 
   const supported = typeof window.showDirectoryPicker === "function";
 
+  const fileTree = useMemo(() => buildFileTree(files), [files]);
+
+  const selectedStats = useMemo(() => {
+    let count = 0;
+    let totalBytes = 0;
+
+    for (const file of files) {
+      if (selectedPaths.has(file.relativePath)) {
+        count += 1;
+        totalBytes += file.size;
+      }
+    }
+
+    return { count, totalBytes };
+  }, [files, selectedPaths]);
+
+  const allSelected = files.length > 0 && selectedStats.count === files.length;
+
   async function refreshHistory() {
     try {
       const scans = await getAllScans();
 
-      // Repair old records using the drive name stored in file paths.
       const repairedScans = scans.map((scan) => {
         const firstFile = scan.files?.[0];
         const relativePath = firstFile?.relativePath;
@@ -243,10 +548,7 @@ export default function Scanner() {
             const inferredName = fullPath.slice(0, -suffix.length);
 
             if (inferredName && inferredName !== scan.driveName) {
-              return {
-                ...scan,
-                driveName: inferredName,
-              };
+              return { ...scan, driveName: inferredName };
             }
           }
         }
@@ -254,7 +556,6 @@ export default function Scanner() {
         return scan;
       });
 
-      // Persist repaired records so the correction survives refreshes.
       await Promise.all(
         repairedScans
           .filter((scan, index) => scan !== scans[index])
@@ -291,7 +592,7 @@ export default function Scanner() {
   async function persistInventory(scanStatus, currentStats, records) {
     if (!activeScanId.current) return;
 
-    const scan = {
+    await saveScan({
       id: activeScanId.current,
       driveName: activeDriveName.current,
       createdAt: activeScanCreatedAt.current,
@@ -299,9 +600,7 @@ export default function Scanner() {
       status: scanStatus,
       stats: { ...currentStats },
       files: [...records],
-    };
-
-    await saveScan(scan);
+    });
   }
 
   async function startScan() {
@@ -315,6 +614,8 @@ export default function Scanner() {
     setCurrentFolder("");
     setElapsedSeconds(0);
     setSelectedScanId(null);
+    setSelectedPaths(new Set());
+    setExpandedPaths(new Set([""]));
 
     inventoryRef.current = [];
     activeScanId.current = null;
@@ -354,7 +655,6 @@ export default function Scanner() {
 
     const scanId = crypto.randomUUID();
     const createdAt = new Date().toISOString();
-
     const browserDriveName = (root.name || "").trim();
 
     const driveNameForScan =
@@ -367,7 +667,6 @@ export default function Scanner() {
         ?.trim() ||
       `Unnamed drive (${new Date().toLocaleString()})`;
 
-    // Set refs synchronously before the first persistence operation.
     activeScanId.current = scanId;
     activeScanCreatedAt.current = createdAt;
     activeDriveName.current = driveNameForScan;
@@ -381,11 +680,10 @@ export default function Scanner() {
 
     async function saveCheckpoint() {
       setStats({ ...totals });
-      setFiles(records.slice(0, MAX_DISPLAYED_FILES));
+      setFiles([...records]);
 
       try {
         await persistInventory("Scanning", totals, records);
-
         lastSavedCount = totals.filesVisited;
         setStorageError("");
       } catch (err) {
@@ -398,14 +696,12 @@ export default function Scanner() {
     const directoryStack = [{ handle: root, relativePath: "" }];
 
     try {
-      // Save an initial record so the scan appears in history immediately.
       await persistInventory("Scanning", totals, records);
 
       while (directoryStack.length > 0 && !cancelled.current) {
         const current = directoryStack.pop();
 
         totals.directories += 1;
-
         setCurrentFolder(current.relativePath || driveNameForScan);
 
         try {
@@ -417,10 +713,7 @@ export default function Scanner() {
               : name;
 
             if (handle.kind === "directory") {
-              directoryStack.push({
-                handle,
-                relativePath,
-              });
+              directoryStack.push({ handle, relativePath });
               continue;
             }
 
@@ -456,7 +749,7 @@ export default function Scanner() {
 
             if (totals.filesVisited % PROGRESS_INTERVAL === 0) {
               setStats({ ...totals });
-              setFiles(records.slice(0, MAX_DISPLAYED_FILES));
+              setFiles([...records]);
 
               if (totals.filesVisited - lastSavedCount >= SAVE_INTERVAL) {
                 await saveCheckpoint();
@@ -479,7 +772,7 @@ export default function Scanner() {
       setCurrentFolder(cancelled.current ? "Scan stopped" : "Scan completed");
 
       setStats({ ...totals });
-      setFiles(records.slice(0, MAX_DISPLAYED_FILES));
+      setFiles([...records]);
 
       await persistInventory(finalStatus, totals, records);
       await refreshHistory();
@@ -516,16 +809,20 @@ export default function Scanner() {
     activeScanCreatedAt.current = scan.createdAt;
     activeDriveName.current = scan.driveName || "";
 
+    const records = scan.files || [];
+
     setSelectedScanId(scan.id);
     setDriveName(scan.driveName || "");
-    setFiles(scan.files.slice(0, MAX_DISPLAYED_FILES));
-    inventoryRef.current = scan.files;
+    setFiles(records);
+    inventoryRef.current = records;
     setStats(scan.stats);
     setStatus(scan.status);
     setSearch("");
     setError("");
     setCurrentFolder("Saved inventory");
     setElapsedSeconds(0);
+    setSelectedPaths(new Set());
+    setExpandedPaths(new Set([""]));
   }
 
   async function removeSavedScan(scan) {
@@ -548,6 +845,7 @@ export default function Scanner() {
         setSelectedScanId(null);
         setFiles([]);
         inventoryRef.current = [];
+        setSelectedPaths(new Set());
         setDriveName("");
         setCurrentFolder("");
         setStatus("Not started");
@@ -567,9 +865,47 @@ export default function Scanner() {
     }
   }
 
+  function toggleSelection(node) {
+    const paths = getDescendantPaths(node);
+
+    setSelectedPaths((previous) => {
+      const next = new Set(previous);
+      const selection = getNodeSelection(node, previous);
+
+      if (selection.checked) {
+        paths.forEach((path) => next.delete(path));
+      } else {
+        paths.forEach((path) => next.add(path));
+      }
+
+      return next;
+    });
+  }
+
+  function toggleAllSelection() {
+    if (allSelected) {
+      setSelectedPaths(new Set());
+    } else {
+      setSelectedPaths(new Set(files.map((file) => file.relativePath)));
+    }
+  }
+
+  function toggleExpanded(path) {
+    setExpandedPaths((previous) => {
+      const next = new Set(previous);
+
+      if (next.has(path)) {
+        next.delete(path);
+      } else {
+        next.add(path);
+      }
+
+      return next;
+    });
+  }
+
   function exportCsv() {
     const records = inventoryRef.current;
-
     if (!records.length) return;
 
     const headers = [
@@ -616,15 +952,7 @@ export default function Scanner() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const visibleFiles = files.filter((file) => {
-    const query = search.toLowerCase();
-
-    return (
-      file.name.toLowerCase().includes(query) ||
-      file.path.toLowerCase().includes(query) ||
-      file.category.toLowerCase().includes(query)
-    );
-  });
+  const normalizedSearch = search.trim().toLowerCase();
 
   return (
     <>
@@ -827,7 +1155,7 @@ export default function Scanner() {
       </section>
 
       <section className="panel stack mt-6">
-        <div className="flex justify-between items-center gap-3">
+        <div className="flex justify-between items-center gap-3 flex-wrap">
           <div>
             <h2>
               <ScanSearch size={19} /> Media inventory
@@ -837,53 +1165,90 @@ export default function Scanner() {
               inventory.
             </p>
           </div>
+
           <HardDrive size={24} />
         </div>
 
         <input
           type="search"
-          placeholder="Search filename, path or category…"
+          placeholder="Search filename, folder, path, category or extension…"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           aria-label="Search discovered media files"
         />
 
-        {stats.mediaFiles > MAX_DISPLAYED_FILES && (
-          <p className="muted text-sm">
-            Showing up to the first {MAX_DISPLAYED_FILES} records. Export
-            inventory to get the complete list.
-          </p>
+        {files.length > 0 && (
+          <>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <label className="flex items-center gap-2">
+                <SelectionCheckbox
+                  checked={allSelected}
+                  indeterminate={selectedStats.count > 0 && !allSelected}
+                  onChange={toggleAllSelection}
+                  label="Select all media files"
+                />
+                <strong>Select all media files</strong>
+              </label>
+
+              <button
+                className="button secondary"
+                type="button"
+                onClick={() => setSelectedPaths(new Set())}
+                disabled={selectedStats.count === 0}
+              >
+                Deselect all
+              </button>
+            </div>
+
+            <div className="stats">
+              <div className="stat">
+                <span>Selected files</span>
+                <strong>{selectedStats.count.toLocaleString()}</strong>
+              </div>
+
+              <div className="stat">
+                <span>Selected size</span>
+                <strong>{formatBytes(selectedStats.totalBytes)}</strong>
+              </div>
+
+              <div className="stat">
+                <span>Remaining files</span>
+                <strong>
+                  {(files.length - selectedStats.count).toLocaleString()}
+                </strong>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="muted text-sm">
+                Expand folders to browse their contents. Folder selection
+                includes all nested media files.
+              </span>
+
+              <span className="muted text-xs whitespace-nowrap">
+                {files.length.toLocaleString()} total
+              </span>
+            </div>
+
+            <div className="table-wrap">
+              <div className="min-w-0">
+                <FileTreeNode
+                  node={{
+                    ...fileTree,
+                    name: driveName || "Selected drive",
+                  }}
+                  selectedPaths={selectedPaths}
+                  onToggleSelection={toggleSelection}
+                  search={normalizedSearch}
+                  expandedPaths={expandedPaths}
+                  onToggleExpanded={toggleExpanded}
+                />
+              </div>
+            </div>
+          </>
         )}
 
-        {visibleFiles.length > 0 ? (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Filename</th>
-                  <th>Category</th>
-                  <th>Extension</th>
-                  <th>Size</th>
-                  <th>Modified</th>
-                  <th>Relative path</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {visibleFiles.map((file) => (
-                  <tr key={file.relativePath}>
-                    <td>{file.name}</td>
-                    <td>{file.category}</td>
-                    <td>{file.extension}</td>
-                    <td>{formatBytes(file.size)}</td>
-                    <td>{formatDate(file.lastModified)}</td>
-                    <td>{file.relativePath}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
+        {files.length === 0 && (
           <div className="empty">
             {scanning
               ? "Scanning for media files…"
