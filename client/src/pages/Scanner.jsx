@@ -20,6 +20,7 @@ import {
   Clock,
 } from "lucide-react";
 import { PageHead, Message } from "../components/UI";
+import { api, errorMessage } from "../services/api";
 
 const DB_NAME = "buze-media-scanner";
 const DB_VERSION = 1;
@@ -524,6 +525,16 @@ export default function Scanner() {
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [selectedScanId, setSelectedScanId] = useState(null);
   const [scanCreatedAt, setScanCreatedAt] = useState(null);
+  const [projectLocations, setProjectLocations] = useState([]);
+  const [projectLocationsLoading, setProjectLocationsLoading] = useState(false);
+  const [projectLocationId, setProjectLocationId] = useState("");
+  const [importPreview, setImportPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [importLoading, setImportLoading] = useState(false);
+  const [includePossibleDuplicates, setIncludePossibleDuplicates] =
+    useState(false);
+  const [importMessage, setImportMessage] = useState("");
+  const previewRequestId = useRef(0);
 
   const [selectedPaths, setSelectedPaths] = useState(() => new Set());
   const [expandedPaths, setExpandedPaths] = useState(() => new Set([""]));
@@ -587,6 +598,9 @@ export default function Scanner() {
 
     selectedPathsRef.current = next;
     setSelectedPaths(next);
+    previewRequestId.current += 1;
+    setImportPreview(null);
+    setImportMessage("");
 
     const scanId = activeScanId.current;
 
@@ -645,6 +659,135 @@ export default function Scanner() {
   useEffect(() => {
     refreshHistory();
   }, []);
+
+  useEffect(() => {
+    let cancelledRequest = false;
+
+    async function loadProjectLocations() {
+      setProjectLocationsLoading(true);
+      try {
+        const { data } = await api.get("/projects", {
+          params: { page: 1, limit: 100 },
+        });
+        if (cancelledRequest) return;
+        const locations = (data.items || []).flatMap((project) =>
+          (project.locations || []).map((location) => ({
+            id: location.id,
+            projectId: project.id,
+            projectName: `${project.client_name} — ${project.event_name}`,
+            deviceName: location.device_name,
+            folderPath: location.folder_path,
+            copyType: location.copy_type,
+          })),
+        );
+        setProjectLocations(locations);
+      } catch (err) {
+        if (!cancelledRequest)
+          setError(
+            `Could not load project storage locations: ${errorMessage(err)}`,
+          );
+      } finally {
+        if (!cancelledRequest) setProjectLocationsLoading(false);
+      }
+    }
+
+    loadProjectLocations();
+    return () => {
+      cancelledRequest = true;
+    };
+  }, []);
+
+  const selectedFilesForImport = useMemo(
+    () => files.filter((file) => selectedPaths.has(file.relativePath)),
+    [files, selectedPaths],
+  );
+
+  async function previewDatabaseImport() {
+    if (
+      !projectLocationId ||
+      !selectedScanId ||
+      selectedFilesForImport.length === 0
+    )
+      return;
+    if (selectedFilesForImport.length > 5000) {
+      setError("Select no more than 5,000 files for each database import.");
+      return;
+    }
+
+    const requestId = ++previewRequestId.current;
+    setPreviewLoading(true);
+    setError("");
+    setImportMessage("");
+    setImportPreview(null);
+
+    try {
+      const { data } = await api.post("/media-imports/preview", {
+        project_location_id: Number(projectLocationId),
+        source_scan_id: selectedScanId,
+        files: selectedFilesForImport.map((file) => ({
+          relative_path: file.relativePath,
+          name: file.name,
+          extension: file.extension || "",
+          category: file.category,
+          size: file.size,
+          last_modified: Number.isFinite(Number(file.lastModified))
+            ? Number(file.lastModified)
+            : null,
+        })),
+      });
+      if (requestId === previewRequestId.current) setImportPreview(data);
+    } catch (err) {
+      if (requestId === previewRequestId.current)
+        setError(`Database preview failed: ${errorMessage(err)}`);
+    } finally {
+      if (requestId === previewRequestId.current) setPreviewLoading(false);
+    }
+  }
+
+  async function confirmDatabaseImport() {
+    if (
+      !importPreview ||
+      !projectLocationId ||
+      !selectedScanId ||
+      importLoading
+    )
+      return;
+    if (selectedFilesForImport.length > 5000) return;
+
+    const confirmed = window.confirm(
+      `Register ${selectedFilesForImport.length.toLocaleString()} selected media files in this project storage location?${includePossibleDuplicates ? " Possible duplicates will also be included." : " Possible duplicates will be skipped."}`,
+    );
+    if (!confirmed) return;
+
+    setImportLoading(true);
+    setError("");
+    setImportMessage("");
+    try {
+      const { data } = await api.post("/media-imports", {
+        project_location_id: Number(projectLocationId),
+        source_scan_id: selectedScanId,
+        include_possible_duplicates: includePossibleDuplicates,
+        files: selectedFilesForImport.map((file) => ({
+          relative_path: file.relativePath,
+          name: file.name,
+          extension: file.extension || "",
+          category: file.category,
+          size: file.size,
+          last_modified: Number.isFinite(Number(file.lastModified))
+            ? Number(file.lastModified)
+            : null,
+        })),
+      });
+      setImportMessage(
+        `Import completed: ${data.import.new_files} new files registered; ${data.import.existing_files} already existed; ${data.import.possible_duplicates} possible duplicates identified.`,
+      );
+      setImportPreview(null);
+    } catch (err) {
+      setError(`Database import failed: ${errorMessage(err)}`);
+    } finally {
+      setImportLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (!scanning) return undefined;
@@ -1394,6 +1537,155 @@ export default function Scanner() {
             {scanning
               ? "Scanning for media files…"
               : "Select a drive or open a saved inventory."}
+          </div>
+        )}
+      </section>
+
+      <section className="panel stack mt-6">
+        <div>
+          <h2>Register selected media in project</h2>
+          <p className="muted text-sm">
+            Preview the selected metadata against the project database before
+            registering it. Media files themselves are never uploaded.
+          </p>
+        </div>
+
+        <label className="stack gap-1">
+          <span className="text-sm font-medium">Project storage location</span>
+          <select
+            value={projectLocationId}
+            onChange={(event) => {
+              setProjectLocationId(event.target.value);
+              setImportPreview(null);
+              setImportMessage("");
+            }}
+            disabled={projectLocationsLoading || projectLocations.length === 0}
+          >
+            <option value="">
+              {projectLocationsLoading
+                ? "Loading storage locations…"
+                : projectLocations.length
+                  ? "Choose a project storage location"
+                  : "No project storage locations available"}
+            </option>
+            {projectLocations.map((location) => (
+              <option key={location.id} value={location.id}>
+                {location.projectName} · {location.deviceName} ·{" "}
+                {location.copyType}
+                {location.folderPath ? ` · ${location.folderPath}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="flex gap-3 items-center flex-wrap">
+          <span className="text-sm">
+            Selected:{" "}
+            <strong>{selectedFilesForImport.length.toLocaleString()}</strong>{" "}
+            files
+          </span>
+          <button
+            className="button"
+            type="button"
+            onClick={previewDatabaseImport}
+            disabled={
+              !projectLocationId ||
+              !selectedScanId ||
+              selectedFilesForImport.length === 0 ||
+              selectedFilesForImport.length > 5000 ||
+              previewLoading ||
+              scanning
+            }
+          >
+            {previewLoading ? "Checking database…" : "Preview database matches"}
+          </button>
+        </div>
+
+        {selectedFilesForImport.length > 5000 && (
+          <Message error>Select no more than 5,000 files per import.</Message>
+        )}
+        {importMessage && <Message>{importMessage}</Message>}
+
+        {importPreview && (
+          <div className="stack">
+            <div className="stats">
+              <div className="stat">
+                <span>New files</span>
+                <strong>
+                  {importPreview.counts.new_files.toLocaleString()}
+                </strong>
+              </div>
+              <div className="stat">
+                <span>Already registered</span>
+                <strong>
+                  {importPreview.counts.existing_files.toLocaleString()}
+                </strong>
+              </div>
+              <div className="stat">
+                <span>Possible duplicates</span>
+                <strong>
+                  {importPreview.counts.possible_duplicates.toLocaleString()}
+                </strong>
+              </div>
+            </div>
+            <label className="flex gap-2 items-center text-sm">
+              <input
+                type="checkbox"
+                checked={includePossibleDuplicates}
+                onChange={(event) =>
+                  setIncludePossibleDuplicates(event.target.checked)
+                }
+              />
+              Include possible duplicates in this import
+            </label>
+            <p className="muted text-xs">
+              Possible duplicates have the same filename and size but a
+              different path. Review these before choosing to include them.
+            </p>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Filename</th>
+                    <th>Relative path</th>
+                    <th>Size</th>
+                    <th>Database result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {importPreview.files.slice(0, 100).map((file) => (
+                    <tr key={file.relative_path}>
+                      <td>{file.name}</td>
+                      <td>{file.relative_path}</td>
+                      <td>{formatBytes(file.size)}</td>
+                      <td>
+                        {file.status === "new"
+                          ? "New"
+                          : file.status === "existing"
+                            ? "Already registered"
+                            : "Possible duplicate"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {importPreview.files.length > 100 && (
+              <p className="muted text-xs">
+                Showing first 100 of{" "}
+                {importPreview.files.length.toLocaleString()} files.
+              </p>
+            )}
+            <button
+              className="button"
+              type="button"
+              onClick={confirmDatabaseImport}
+              disabled={importLoading || previewLoading}
+            >
+              {importLoading
+                ? "Registering…"
+                : "Confirm and register selected files"}
+            </button>
           </div>
         )}
       </section>
