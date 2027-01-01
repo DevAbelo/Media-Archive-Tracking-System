@@ -17,6 +17,7 @@ import {
   FileAudio,
   FileImage,
   File,
+  Clock,
 } from "lucide-react";
 import { PageHead, Message } from "../components/UI";
 
@@ -160,7 +161,7 @@ async function getAllScans() {
 
       resolve(
         request.result.sort(
-          (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt),
+          (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0),
         ),
       );
     };
@@ -508,9 +509,6 @@ export default function Scanner() {
   const activeScanCreatedAt = useRef(null);
   const activeDriveName = useRef("");
   const selectedPathsRef = useRef(new Set());
-
-  // All writes to scan records are serialized to prevent inventory and
-  // selection updates from overwriting each other.
   const scanWriteQueue = useRef(Promise.resolve());
 
   const [scanning, setScanning] = useState(false);
@@ -525,6 +523,7 @@ export default function Scanner() {
   const [history, setHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [selectedScanId, setSelectedScanId] = useState(null);
+  const [scanCreatedAt, setScanCreatedAt] = useState(null);
 
   const [selectedPaths, setSelectedPaths] = useState(() => new Set());
   const [expandedPaths, setExpandedPaths] = useState(() => new Set([""]));
@@ -559,7 +558,6 @@ export default function Scanner() {
 
   function enqueueScanWrite(task) {
     const queued = scanWriteQueue.current.catch(() => {}).then(task);
-
     scanWriteQueue.current = queued;
     return queued;
   }
@@ -569,7 +567,6 @@ export default function Scanner() {
 
     await enqueueScanWrite(async () => {
       const storedScan = await getScan(scanId);
-
       if (!storedScan) return;
 
       await saveScan({
@@ -692,6 +689,7 @@ export default function Scanner() {
     setCurrentFolder("");
     setElapsedSeconds(0);
     setSelectedScanId(null);
+    setScanCreatedAt(null);
     resetSelection();
     setExpandedPaths(new Set([""]));
 
@@ -749,6 +747,8 @@ export default function Scanner() {
     activeScanCreatedAt.current = createdAt;
     activeDriveName.current = driveNameForScan;
 
+    setSelectedScanId(scanId);
+    setScanCreatedAt(createdAt);
     setDriveName(driveNameForScan);
     setScanning(true);
     setStatus("Scanning");
@@ -893,9 +893,11 @@ export default function Scanner() {
     );
 
     setSelectedScanId(scan.id);
+    setScanCreatedAt(scan.createdAt || null);
     setDriveName(scan.driveName || "");
     setFiles(records);
     inventoryRef.current = records;
+
     setStats(
       scan.stats || {
         filesVisited: 0,
@@ -905,6 +907,7 @@ export default function Scanner() {
         errors: 0,
       },
     );
+
     setStatus(scan.status || "Complete");
     setSearch("");
     setError("");
@@ -921,7 +924,7 @@ export default function Scanner() {
     if (scanning) return;
 
     const confirmed = window.confirm(
-      `Delete the saved scan of "${scan.driveName}"? This only deletes its local inventory record.`,
+      `Delete the saved scan of "${scan.driveName}" created on ${formatDate(scan.createdAt)}? This only deletes its local inventory record.`,
     );
 
     if (!confirmed) return;
@@ -935,6 +938,7 @@ export default function Scanner() {
         activeScanCreatedAt.current = null;
 
         setSelectedScanId(null);
+        setScanCreatedAt(null);
         setFiles([]);
         inventoryRef.current = [];
         resetSelection();
@@ -1054,7 +1058,7 @@ export default function Scanner() {
     <>
       <PageHead
         title="Browser scanner"
-        description="Scan drives, save inventories locally and review previous scans."
+        description="Scan drives, save inventories locally and review previous scan sessions."
       />
 
       {!supported && (
@@ -1072,7 +1076,8 @@ export default function Scanner() {
           <div>
             <h2>Drive scanning</h2>
             <p className="muted text-sm">
-              Select the root directory of an external drive or folder.
+              Select the root directory of an external drive or folder. Every
+              new scan creates its own history entry.
             </p>
           </div>
         </div>
@@ -1119,6 +1124,15 @@ export default function Scanner() {
         <p className="text-sm">
           Status: <strong>{status}</strong>
         </p>
+
+        {scanCreatedAt && (
+          <div className="text-sm muted flex items-center gap-2">
+            <Clock size={15} />
+            <span>
+              Scan started: <strong>{formatDate(scanCreatedAt)}</strong>
+            </span>
+          </div>
+        )}
 
         {scanning && (
           <p className="text-sm">
@@ -1172,7 +1186,8 @@ export default function Scanner() {
               <History size={19} /> Scan history
             </h2>
             <p className="muted text-sm">
-              Saved inventories stored in this browser.
+              Each row represents one scan session. Scanning the same drive
+              again creates a separate session.
             </p>
           </div>
 
@@ -1199,51 +1214,81 @@ export default function Scanner() {
             <table>
               <thead>
                 <tr>
-                  <th>Drive</th>
+                  <th>Scan session</th>
                   <th>Status</th>
                   <th>Media files</th>
                   <th>Total size</th>
-                  <th>Last updated</th>
+                  <th>Last saved</th>
                   <th>Actions</th>
                 </tr>
               </thead>
 
               <tbody>
-                {history.map((scan) => (
-                  <tr key={scan.id}>
-                    <td>
-                      {scan.driveName?.trim() ||
-                        `Unnamed drive (${formatDate(scan.createdAt)})`}
-                    </td>
-                    <td>{scan.status}</td>
-                    <td>{(scan.stats?.mediaFiles || 0).toLocaleString()}</td>
-                    <td>{formatBytes(scan.stats?.totalBytes || 0)}</td>
-                    <td>{formatDate(scan.updatedAt)}</td>
-                    <td>
-                      <div className="flex gap-2">
-                        <button
-                          className="button secondary"
-                          type="button"
-                          onClick={() => openSavedScan(scan)}
-                          disabled={scanning}
-                        >
-                          Open
-                        </button>
+                {history.map((scan) => {
+                  const isActive = activeScanId.current === scan.id;
 
-                        <button
-                          className="icon-button"
-                          type="button"
-                          onClick={() => removeSavedScan(scan)}
-                          disabled={scanning}
-                          title="Delete saved scan"
-                          aria-label={`Delete scan of ${scan.driveName}`}
-                        >
-                          <Trash2 size={17} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                  const activeCellStyle = isActive
+                    ? {
+                        backgroundColor: "var(--brand-tint)",
+                      }
+                    : undefined;
+
+                  return (
+                    <tr key={scan.id} style={activeCellStyle}>
+                      <td style={activeCellStyle}>
+                        <div className="stack gap-1">
+                          <strong>
+                            {scan.driveName?.trim() ||
+                              `Unnamed drive (${formatDate(scan.createdAt)})`}
+                          </strong>
+
+                          <span className="text-xs muted">
+                            <Clock size={12} className="inline" /> Created:{" "}
+                            {formatDate(scan.createdAt)}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td style={activeCellStyle}>{scan.status}</td>
+
+                      <td style={activeCellStyle}>
+                        {(scan.stats?.mediaFiles || 0).toLocaleString()}
+                      </td>
+
+                      <td style={activeCellStyle}>
+                        {formatBytes(scan.stats?.totalBytes || 0)}
+                      </td>
+
+                      <td style={activeCellStyle}>
+                        {formatDate(scan.updatedAt)}
+                      </td>
+
+                      <td style={activeCellStyle}>
+                        <div className="flex gap-2">
+                          <button
+                            className="button secondary"
+                            type="button"
+                            onClick={() => openSavedScan(scan)}
+                            disabled={scanning || isActive}
+                          >
+                            Open
+                          </button>
+
+                          <button
+                            className="icon-button"
+                            type="button"
+                            onClick={() => removeSavedScan(scan)}
+                            disabled={scanning}
+                            title="Delete saved scan"
+                            aria-label={`Delete scan of ${scan.driveName}`}
+                          >
+                            <Trash2 size={17} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
