@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -38,6 +37,13 @@ enum CopyType {
   @@map("copy_type")
 }
 
+enum MediaImportStatus {
+  completed
+  failed
+
+  @@map("media_import_status")
+}
+
 model User {
   id           Int      @id @default(autoincrement())
   name         String   @db.VarChar(100)
@@ -48,9 +54,10 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(0)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(0)
 
-  sessions              AuthSession[]
-  projectsCreated       Project[]
-  passwordResetRequest  PasswordResetRequest?
+  sessions             AuthSession[]
+  projectsCreated      Project[]
+  passwordResetRequest PasswordResetRequest?
+  mediaImports         MediaImport[]
 
   @@map("users")
 }
@@ -93,20 +100,20 @@ model EventType {
 }
 
 model Project {
-  id          Int       @id @default(autoincrement())
-  clientName  String    @default("") @map("client_name") @db.VarChar(150)
-  eventName   String    @map("event_name") @db.VarChar(200)
-  eventTypeId Int       @map("event_type_id")
-  eventDate   DateTime? @map("event_date") @db.Date
-  thumbnailPath String? @map("thumbnail_path") @db.VarChar(100)
-  description String    @db.Text
-  notes       String    @db.Text
-  createdBy   Int       @map("created_by")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(0)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(0)
+  id            Int       @id @default(autoincrement())
+  clientName    String    @default("") @map("client_name") @db.VarChar(150)
+  eventName     String    @map("event_name") @db.VarChar(200)
+  eventTypeId   Int       @map("event_type_id")
+  eventDate     DateTime? @map("event_date") @db.Date
+  thumbnailPath String?   @map("thumbnail_path") @db.VarChar(100)
+  description   String    @db.Text
+  notes         String    @db.Text
+  createdBy     Int       @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(0)
 
-  eventType EventType @relation(fields: [eventTypeId], references: [id])
-  creator   User      @relation(fields: [createdBy], references: [id])
+  eventType EventType         @relation(fields: [eventTypeId], references: [id])
+  creator   User              @relation(fields: [createdBy], references: [id])
   locations ProjectLocation[]
   tags      ProjectTag[]
 
@@ -126,10 +133,54 @@ model ProjectLocation {
 
   project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   storageDevice StorageDevice @relation(fields: [storageDeviceId], references: [id])
+  mediaFiles    MediaFile[]
+  mediaImports  MediaImport[]
 
   @@unique([projectId, copyType], map: "one_copy_type")
   @@unique([projectId, storageDeviceId], map: "different_drives")
   @@map("project_locations")
+}
+
+model MediaImport {
+  id                 Int               @id @default(autoincrement())
+  projectLocationId  Int               @map("project_location_id")
+  userId             Int               @map("user_id")
+  sourceScanId       String            @map("source_scan_id") @db.Char(36)
+  status             MediaImportStatus @default(completed)
+  totalFiles         Int               @default(0) @map("total_files")
+  newFiles           Int               @default(0) @map("new_files")
+  existingFiles      Int               @default(0) @map("existing_files")
+  possibleDuplicates Int               @default(0) @map("possible_duplicates")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(0)
+
+  projectLocation ProjectLocation @relation(fields: [projectLocationId], references: [id], onDelete: Cascade)
+  user            User            @relation(fields: [userId], references: [id])
+
+  @@unique([projectLocationId, sourceScanId], map: "unique_location_scan_import")
+  @@index([userId, createdAt])
+  @@index([projectLocationId, createdAt])
+  @@map("media_imports")
+}
+
+model MediaFile {
+  id                Int       @id @default(autoincrement())
+  projectLocationId Int       @map("project_location_id")
+  relativePath      String    @map("relative_path") @db.Text
+  relativePathHash  String    @map("relative_path_hash") @db.Char(64)
+  filename          String    @db.VarChar(255)
+  extension         String    @default("") @db.VarChar(20)
+  category          String    @db.VarChar(20)
+  size              BigInt
+  fileModifiedAt    DateTime? @map("file_modified_at") @db.Timestamptz(0)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(0)
+
+  projectLocation ProjectLocation @relation(fields: [projectLocationId], references: [id], onDelete: Cascade)
+
+  @@unique([projectLocationId, relativePathHash], map: "unique_media_path_per_location")
+  @@index([filename, size])
+  @@index([projectLocationId, category])
+  @@map("media_files")
 }
 
 model Tag {
