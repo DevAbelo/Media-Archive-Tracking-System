@@ -17,8 +17,6 @@ import {
   FileAudio,
   FileImage,
   File,
-  CheckSquare,
-  MinusSquare,
 } from "lucide-react";
 import { PageHead, Message } from "../components/UI";
 
@@ -123,6 +121,30 @@ async function saveScan(scan) {
       database.close();
       reject(transaction.error);
     };
+
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error || new Error("Database transaction aborted."));
+    };
+  });
+}
+
+async function getScan(id) {
+  const database = await openDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readonly");
+    const request = transaction.objectStore(STORE_NAME).get(id);
+
+    request.onsuccess = () => {
+      database.close();
+      resolve(request.result || null);
+    };
+
+    request.onerror = () => {
+      database.close();
+      reject(request.error);
+    };
   });
 }
 
@@ -204,7 +226,6 @@ function escapeCsv(value) {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;
 }
 
-// Build a nested tree from the original relative file paths.
 function buildFileTree(records) {
   const root = {
     name: "Root",
@@ -345,7 +366,6 @@ function FileTreeNode({
   onToggleExpanded,
 }) {
   const [showDetails, setShowDetails] = useState(false);
-
   const selection = getNodeSelection(node, selectedPaths);
 
   const matchesSearch = (currentNode) => {
@@ -487,6 +507,11 @@ export default function Scanner() {
   const activeScanId = useRef(null);
   const activeScanCreatedAt = useRef(null);
   const activeDriveName = useRef("");
+  const selectedPathsRef = useRef(new Set());
+
+  // All writes to scan records are serialized to prevent inventory and
+  // selection updates from overwriting each other.
+  const scanWriteQueue = useRef(Promise.resolve());
 
   const [scanning, setScanning] = useState(false);
   const [driveName, setDriveName] = useState("");
@@ -531,6 +556,55 @@ export default function Scanner() {
   }, [files, selectedPaths]);
 
   const allSelected = files.length > 0 && selectedStats.count === files.length;
+
+  function enqueueScanWrite(task) {
+    const queued = scanWriteQueue.current.catch(() => {}).then(task);
+
+    scanWriteQueue.current = queued;
+    return queued;
+  }
+
+  async function persistSelection(scanId, paths) {
+    if (!scanId) return;
+
+    await enqueueScanWrite(async () => {
+      const storedScan = await getScan(scanId);
+
+      if (!storedScan) return;
+
+      await saveScan({
+        ...storedScan,
+        selectedPaths: [...paths],
+        updatedAt: new Date().toISOString(),
+      });
+    });
+  }
+
+  function updateSelection(nextOrUpdater) {
+    const current = selectedPathsRef.current;
+
+    const next =
+      typeof nextOrUpdater === "function"
+        ? nextOrUpdater(current)
+        : nextOrUpdater;
+
+    selectedPathsRef.current = next;
+    setSelectedPaths(next);
+
+    const scanId = activeScanId.current;
+
+    if (scanId) {
+      persistSelection(scanId, next).catch((err) => {
+        setStorageError(`Could not save file selection: ${err.message}`);
+      });
+    }
+  }
+
+  function resetSelection() {
+    const empty = new Set();
+    selectedPathsRef.current = empty;
+    setSelectedPaths(empty);
+  }
 
   async function refreshHistory() {
     try {
@@ -590,16 +664,20 @@ export default function Scanner() {
   }, [scanning]);
 
   async function persistInventory(scanStatus, currentStats, records) {
-    if (!activeScanId.current) return;
+    const scanId = activeScanId.current;
+    if (!scanId) return;
 
-    await saveScan({
-      id: activeScanId.current,
-      driveName: activeDriveName.current,
-      createdAt: activeScanCreatedAt.current,
-      updatedAt: new Date().toISOString(),
-      status: scanStatus,
-      stats: { ...currentStats },
-      files: [...records],
+    await enqueueScanWrite(async () => {
+      await saveScan({
+        id: scanId,
+        driveName: activeDriveName.current,
+        createdAt: activeScanCreatedAt.current,
+        updatedAt: new Date().toISOString(),
+        status: scanStatus,
+        stats: { ...currentStats },
+        files: [...records],
+        selectedPaths: [...selectedPathsRef.current],
+      });
     });
   }
 
@@ -614,7 +692,7 @@ export default function Scanner() {
     setCurrentFolder("");
     setElapsedSeconds(0);
     setSelectedScanId(null);
-    setSelectedPaths(new Set());
+    resetSelection();
     setExpandedPaths(new Set([""]));
 
     inventoryRef.current = [];
@@ -810,18 +888,32 @@ export default function Scanner() {
     activeDriveName.current = scan.driveName || "";
 
     const records = scan.files || [];
+    const restoredPaths = new Set(
+      Array.isArray(scan.selectedPaths) ? scan.selectedPaths : [],
+    );
 
     setSelectedScanId(scan.id);
     setDriveName(scan.driveName || "");
     setFiles(records);
     inventoryRef.current = records;
-    setStats(scan.stats);
-    setStatus(scan.status);
+    setStats(
+      scan.stats || {
+        filesVisited: 0,
+        mediaFiles: records.length,
+        directories: 0,
+        totalBytes: records.reduce((total, file) => total + file.size, 0),
+        errors: 0,
+      },
+    );
+    setStatus(scan.status || "Complete");
     setSearch("");
     setError("");
+    setStorageError("");
     setCurrentFolder("Saved inventory");
     setElapsedSeconds(0);
-    setSelectedPaths(new Set());
+
+    selectedPathsRef.current = restoredPaths;
+    setSelectedPaths(restoredPaths);
     setExpandedPaths(new Set([""]));
   }
 
@@ -845,7 +937,7 @@ export default function Scanner() {
         setSelectedScanId(null);
         setFiles([]);
         inventoryRef.current = [];
-        setSelectedPaths(new Set());
+        resetSelection();
         setDriveName("");
         setCurrentFolder("");
         setStatus("Not started");
@@ -868,7 +960,7 @@ export default function Scanner() {
   function toggleSelection(node) {
     const paths = getDescendantPaths(node);
 
-    setSelectedPaths((previous) => {
+    updateSelection((previous) => {
       const next = new Set(previous);
       const selection = getNodeSelection(node, previous);
 
@@ -884,10 +976,14 @@ export default function Scanner() {
 
   function toggleAllSelection() {
     if (allSelected) {
-      setSelectedPaths(new Set());
+      updateSelection(new Set());
     } else {
-      setSelectedPaths(new Set(files.map((file) => file.relativePath)));
+      updateSelection(new Set(files.map((file) => file.relativePath)));
     }
+  }
+
+  function deselectAll() {
+    updateSelection(new Set());
   }
 
   function toggleExpanded(path) {
@@ -1120,8 +1216,8 @@ export default function Scanner() {
                         `Unnamed drive (${formatDate(scan.createdAt)})`}
                     </td>
                     <td>{scan.status}</td>
-                    <td>{scan.stats.mediaFiles.toLocaleString()}</td>
-                    <td>{formatBytes(scan.stats.totalBytes)}</td>
+                    <td>{(scan.stats?.mediaFiles || 0).toLocaleString()}</td>
+                    <td>{formatBytes(scan.stats?.totalBytes || 0)}</td>
                     <td>{formatDate(scan.updatedAt)}</td>
                     <td>
                       <div className="flex gap-2">
@@ -1193,7 +1289,7 @@ export default function Scanner() {
               <button
                 className="button secondary"
                 type="button"
-                onClick={() => setSelectedPaths(new Set())}
+                onClick={deselectAll}
                 disabled={selectedStats.count === 0}
               >
                 Deselect all
