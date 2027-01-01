@@ -1,3 +1,4 @@
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -45,14 +46,14 @@ enum MediaImportStatus {
 }
 
 model User {
-  id           Int      @id @default(autoincrement())
-  name         String   @db.VarChar(100)
-  email        String   @unique @db.VarChar(190)
-  passwordHash String   @map("password_hash") @db.VarChar(255)
-  role         UserRole
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(0)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(0)
+  id                   Int                   @id @default(autoincrement())
+  name                 String                @db.VarChar(100)
+  email                String                @unique @db.VarChar(190)
+  passwordHash         String                @map("password_hash") @db.VarChar(255)
+  role                 UserRole
+  isActive             Boolean               @default(true) @map("is_active")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(0)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(0)
 
   sessions             AuthSession[]
   projectsCreated      Project[]
@@ -86,6 +87,7 @@ model StorageDevice {
   updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(0)
 
   projectLocations ProjectLocation[]
+  mediaFiles       MediaFile[]
 
   @@map("storage_devices")
 }
@@ -165,6 +167,7 @@ model MediaImport {
 model MediaFile {
   id                Int       @id @default(autoincrement())
   projectLocationId Int       @map("project_location_id")
+  storageDeviceId   Int       @map("storage_device_id")
   relativePath      String    @map("relative_path") @db.Text
   relativePathHash  String    @map("relative_path_hash") @db.Char(64)
   filename          String    @db.VarChar(255)
@@ -176,8 +179,9 @@ model MediaFile {
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(0)
 
   projectLocation ProjectLocation @relation(fields: [projectLocationId], references: [id], onDelete: Cascade)
+  storageDevice   StorageDevice   @relation(fields: [storageDeviceId], references: [id], onDelete: Restrict)
 
-  @@unique([projectLocationId, relativePathHash], map: "unique_media_path_per_location")
+  @@unique([storageDeviceId, relativePathHash], map: "unique_media_path_per_device")
   @@index([filename, size])
   @@index([projectLocationId, category])
   @@map("media_files")
