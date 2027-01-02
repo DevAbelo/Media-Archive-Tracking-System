@@ -167,16 +167,20 @@ test(
 
       projectLocationId = location.id;
 
-      // 3. Seed two existing files:
-      //    one exact path and one same-name/same-size possible duplicate.
+      // 3. Seed existing files using complete device-relative paths.
+      //    One exact path and one same-name/same-size possible duplicate.
 
-      const existingPath = `FolderA/${marker}-existing.mp4`;
-      const possibleDuplicatePath = `FolderA/${marker}-duplicate.mp4`;
+      const existingScanPath = `FolderA/${marker}-existing.mp4`;
+      const duplicateScanPath = `FolderA/${marker}-duplicate.mp4`;
+
+      const existingPath = `${location.folderPath}/${existingScanPath}`;
+      const possibleDuplicatePath = `${location.folderPath}/${duplicateScanPath}`;
 
       await prisma.mediaFile.createMany({
         data: [
           {
             projectLocationId,
+            storageDeviceId: device.id,
             relativePath: existingPath,
             relativePathHash: hashPath(existingPath),
             filename: `${marker}-existing.mp4`,
@@ -186,6 +190,7 @@ test(
           },
           {
             projectLocationId,
+            storageDeviceId: device.id,
             relativePath: possibleDuplicatePath,
             relativePathHash: hashPath(possibleDuplicatePath),
             filename: `${marker}-duplicate.mp4`,
@@ -200,7 +205,7 @@ test(
 
       const files = [
         {
-          relative_path: existingPath,
+          relative_path: existingScanPath,
           name: `${marker}-existing.mp4`,
           extension: "MP4",
           category: "video",
@@ -227,6 +232,7 @@ test(
 
       const payload = {
         project_location_id: projectLocationId,
+        device_relative_root_path: location.folderPath,
         source_scan_id: sourceScanId,
         files,
       };
@@ -326,7 +332,7 @@ test(
       const importedNewFile = await prisma.mediaFile.findFirst({
         where: {
           projectLocationId,
-          relativePath: `FolderB/${marker}-new.mp4`,
+          relativePath: `${location.folderPath}/FolderB/${marker}-new.mp4`,
         },
       });
 
@@ -335,7 +341,7 @@ test(
       const possibleDuplicateWasImported = await prisma.mediaFile.findFirst({
         where: {
           projectLocationId,
-          relativePath: `FolderB/${marker}-duplicate.mp4`,
+          relativePath: `${location.folderPath}/FolderB/${marker}-duplicate.mp4`,
         },
       });
 
@@ -399,7 +405,7 @@ test(
       const approvedDuplicate = await prisma.mediaFile.findFirst({
         where: {
           projectLocationId,
-          relativePath: `FolderB/${marker}-duplicate.mp4`,
+          relativePath: `${location.folderPath}/FolderB/${marker}-duplicate.mp4`,
         },
       });
 
