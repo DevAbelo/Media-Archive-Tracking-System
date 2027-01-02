@@ -97,12 +97,119 @@ export async function hydrate(rows, db = prisma) {
     projects.map((project) => [project.id, serializeProject(project)]),
   );
 
-  // Preserve the original query's ordering.
   return rows.map((row) => byId.get(row.id)).filter(Boolean);
 }
 
+async function getLocationInventory(db, locationId) {
+  const [mediaFiles, mediaImports] = await Promise.all([
+    db.mediaFile.count({
+      where: { projectLocationId: locationId },
+    }),
+    db.mediaImport.count({
+      where: { projectLocationId: locationId },
+    }),
+  ]);
+
+  return {
+    mediaFiles,
+    mediaImports,
+    hasInventory: mediaFiles > 0 || mediaImports > 0,
+  };
+}
+
+async function saveLocations(db, projectId, requestedLocations) {
+  const deviceIds = [
+    ...new Set(
+      requestedLocations.map((location) => location.storage_device_id),
+    ),
+  ];
+
+  const devices = await db.storageDevice.findMany({
+    where: { id: { in: deviceIds } },
+    select: { id: true },
+  });
+
+  assert(devices.length === deviceIds.length, 400, "Choose an existing drive.");
+
+  const existingLocations = await db.projectLocation.findMany({
+    where: { projectId },
+    select: {
+      id: true,
+      storageDeviceId: true,
+      folderPath: true,
+      copyType: true,
+    },
+  });
+
+  const existingByCopyType = new Map(
+    existingLocations.map((location) => [location.copyType, location]),
+  );
+
+  const requestedCopyTypes = new Set(
+    requestedLocations.map((location) => location.copy_type),
+  );
+
+  // Remove locations omitted from the updated project only when they
+  // have no registered inventory or import history.
+  for (const existing of existingLocations) {
+    if (requestedCopyTypes.has(existing.copyType)) continue;
+
+    const inventory = await getLocationInventory(db, existing.id);
+
+    assert(
+      !inventory.hasInventory,
+      409,
+      `Cannot remove the ${existing.copyType} location because it contains registered media or import history.`,
+    );
+
+    await db.projectLocation.delete({
+      where: { id: existing.id },
+    });
+  }
+
+  // Update matching locations in place to preserve their IDs and relations.
+  for (const requested of requestedLocations) {
+    const existing = existingByCopyType.get(requested.copy_type);
+
+    if (!existing) {
+      await db.projectLocation.create({
+        data: {
+          projectId,
+          storageDeviceId: requested.storage_device_id,
+          folderPath: requested.folder_path,
+          copyType: requested.copy_type,
+        },
+      });
+
+      continue;
+    }
+
+    const deviceChanged =
+      existing.storageDeviceId !== requested.storage_device_id;
+
+    const folderChanged = existing.folderPath !== requested.folder_path;
+
+    if (!deviceChanged && !folderChanged) continue;
+
+    const inventory = await getLocationInventory(db, existing.id);
+
+    assert(
+      !inventory.hasInventory,
+      409,
+      `Cannot change the drive or folder path of the ${existing.copyType} location because it contains registered media or import history.`,
+    );
+
+    await db.projectLocation.update({
+      where: { id: existing.id },
+      data: {
+        storageDeviceId: requested.storage_device_id,
+        folderPath: requested.folder_path,
+      },
+    });
+  }
+}
+
 export async function saveRelations(db, projectId, project) {
-  // Validate and update the event type only when supplied.
   if (project.event_type_id !== undefined) {
     const eventType = await db.eventType.findUnique({
       where: { id: project.event_type_id },
@@ -112,42 +219,10 @@ export async function saveRelations(db, projectId, project) {
     assert(eventType, 400, "Choose an existing event type.");
   }
 
-  // Update locations only when the request includes locations.
   if (project.locations !== undefined) {
-    if (project.locations.length) {
-      const deviceIds = [
-        ...new Set(
-          project.locations.map((location) => location.storage_device_id),
-        ),
-      ];
-
-      const devices = await db.storageDevice.findMany({
-        where: { id: { in: deviceIds } },
-        select: { id: true },
-      });
-
-      assert(
-        devices.length === deviceIds.length,
-        400,
-        "Choose an existing drive.",
-      );
-    }
-
-    await db.projectLocation.deleteMany({
-      where: { projectId },
-    });
-
-    await db.projectLocation.createMany({
-      data: project.locations.map((location) => ({
-        projectId,
-        storageDeviceId: location.storage_device_id,
-        folderPath: location.folder_path,
-        copyType: location.copy_type,
-      })),
-    });
+    await saveLocations(db, projectId, project.locations);
   }
 
-  // Update tags only when the request includes tag_ids.
   if (project.tag_ids !== undefined) {
     if (project.tag_ids.length) {
       const tags = await db.tag.findMany({
@@ -288,7 +363,6 @@ export function searchWhere(filters) {
       },
     ];
 
-    // Preserve exact date searching when the query is a valid date.
     const dateRange = dateSearchRange(q);
 
     if (dateRange) {

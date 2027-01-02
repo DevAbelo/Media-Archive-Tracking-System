@@ -28,6 +28,7 @@ const scannedFileSchema = z
 const requestSchema = z
   .object({
     project_location_id: z.number().int().positive().max(2147483647),
+    device_relative_root_path: z.string().trim().min(1).max(500),
     source_scan_id: z.uuid(),
     files: z.array(scannedFileSchema).min(1).max(MAX_FILES_PER_IMPORT),
   })
@@ -37,7 +38,7 @@ const importSchema = requestSchema.extend({
   include_possible_duplicates: z.boolean().default(false),
 });
 
-function normalizeRelativePath(value) {
+function normalizeRelativePath(value, label = "Path") {
   const normalized = value.normalize("NFC").replaceAll("\\", "/");
   const parts = normalized.split("/");
 
@@ -46,32 +47,59 @@ function normalizeRelativePath(value) {
       !/[:\x00-\x1f<>"|?*]/.test(normalized) &&
       parts.every((part) => part && part !== "." && part !== ".."),
     400,
-    "Each file must have a valid relative path without drive letters or dot segments.",
+    `${label} must be a valid relative path without drive letters or dot segments.`,
   );
 
   return normalized;
 }
 
 function pathHash(relativePath) {
-  // Windows paths are treated as case-insensitive.
   return createHash("sha256")
     .update(relativePath.normalize("NFC").toLocaleLowerCase("en-US"), "utf8")
     .digest("hex");
 }
 
-function normalizeFiles(files) {
+function isSameOrChildPath(candidate, parent) {
+  const normalizedCandidate = candidate
+    .normalize("NFC")
+    .replaceAll("\\", "/")
+    .replace(/\/+$/, "")
+    .toLocaleLowerCase("en-US");
+
+  const normalizedParent = parent
+    .normalize("NFC")
+    .replaceAll("\\", "/")
+    .replace(/\/+$/, "")
+    .toLocaleLowerCase("en-US");
+
+  return (
+    normalizedCandidate === normalizedParent ||
+    normalizedCandidate.startsWith(`${normalizedParent}/`)
+  );
+}
+
+function normalizeFiles(files, rootPath) {
   const seenPaths = new Set();
 
   return files.map((file, index) => {
-    const relativePath = normalizeRelativePath(file.relative_path);
+    const scannedPath = normalizeRelativePath(
+      file.relative_path,
+      `File ${index + 1} path`,
+    );
+
     const filename = file.name.normalize("NFC");
-    const pathFilename = relativePath.split("/").at(-1);
+    const pathFilename = scannedPath.split("/").at(-1);
 
     assert(
       pathFilename.toLocaleLowerCase("en-US") ===
         filename.toLocaleLowerCase("en-US"),
       400,
       `File ${index + 1}: name must match the final segment of relative_path.`,
+    );
+
+    const relativePath = normalizeRelativePath(
+      `${rootPath}/${scannedPath}`,
+      `File ${index + 1} device path`,
     );
 
     const hash = pathHash(relativePath);
@@ -107,11 +135,13 @@ function normalizeFiles(files) {
   });
 }
 
-async function getAuthorizedLocation(projectLocationId, user) {
+async function getAuthorizedLocation(projectLocationId, user, rootPath) {
   const location = await prisma.projectLocation.findUnique({
     where: { id: projectLocationId },
     select: {
       id: true,
+      storageDeviceId: true,
+      folderPath: true,
       project: {
         select: {
           createdBy: true,
@@ -128,10 +158,16 @@ async function getAuthorizedLocation(projectLocationId, user) {
     "You do not have permission to import media into this project.",
   );
 
+  assert(
+    isSameOrChildPath(rootPath, location.folderPath),
+    400,
+    "The scan root must be the registered project folder or one of its subfolders.",
+  );
+
   return location;
 }
 
-async function classifyFiles(client, projectLocationId, files) {
+async function classifyFiles(client, storageDeviceId, files) {
   const pathHashes = files.map((file) => file.relativePathHash);
   const candidatePairs = new Map();
 
@@ -153,7 +189,7 @@ async function classifyFiles(client, projectLocationId, files) {
 
   const existing = await client.mediaFile.findMany({
     where: {
-      projectLocationId,
+      storageDeviceId,
       OR: [
         {
           relativePathHash: {
@@ -236,17 +272,25 @@ function summarize(classified) {
   );
 }
 
-// Check selected scanner files without writing anything to the database.
+// Preview selected files against the entire registered storage device.
 router.post("/preview", async (req, res) => {
   const input = requestSchema.parse(req.body);
+  const rootPath = normalizeRelativePath(
+    input.device_relative_root_path,
+    "Device-relative root path",
+  );
 
-  await getAuthorizedLocation(input.project_location_id, req.user);
+  const location = await getAuthorizedLocation(
+    input.project_location_id,
+    req.user,
+    rootPath,
+  );
 
-  const files = normalizeFiles(input.files);
+  const files = normalizeFiles(input.files, rootPath);
 
   const classified = await classifyFiles(
     prisma,
-    input.project_location_id,
+    location.storageDeviceId,
     files,
   );
 
@@ -255,14 +299,14 @@ router.post("/preview", async (req, res) => {
   res.json({
     source_scan_id: input.source_scan_id,
     project_location_id: input.project_location_id,
+    storage_device_id: location.storageDeviceId,
+    device_relative_root_path: rootPath,
     total_files: files.length,
-
     counts: {
       new_files: counts.new,
       existing_files: counts.existing,
       possible_duplicates: counts.possible_duplicate,
     },
-
     files: classified.map(({ file, status, matched_file }) => ({
       relative_path: file.relativePath,
       name: file.filename,
@@ -276,13 +320,21 @@ router.post("/preview", async (req, res) => {
   });
 });
 
-// Register approved scanner files in the database.
+// Register approved scanner files.
 router.post("/", async (req, res) => {
   const input = importSchema.parse(req.body);
+  const rootPath = normalizeRelativePath(
+    input.device_relative_root_path,
+    "Device-relative root path",
+  );
 
-  await getAuthorizedLocation(input.project_location_id, req.user);
+  const location = await getAuthorizedLocation(
+    input.project_location_id,
+    req.user,
+    rootPath,
+  );
 
-  const files = normalizeFiles(input.files);
+  const files = normalizeFiles(input.files, rootPath);
 
   const alreadyImported = await prisma.mediaImport.findUnique({
     where: {
@@ -293,7 +345,6 @@ router.post("/", async (req, res) => {
     },
     select: {
       id: true,
-      createdAt: true,
     },
   });
 
@@ -304,13 +355,7 @@ router.post("/", async (req, res) => {
   );
 
   const result = await prisma.$transaction(async (tx) => {
-    // Recheck duplicates during import. Preview results are not trusted
-    // as the final database state.
-    const classified = await classifyFiles(
-      tx,
-      input.project_location_id,
-      files,
-    );
+    const classified = await classifyFiles(tx, location.storageDeviceId, files);
 
     const counts = summarize(classified);
 
@@ -326,6 +371,7 @@ router.post("/", async (req, res) => {
         ? await tx.mediaFile.createMany({
             data: candidates.map(({ file }) => ({
               projectLocationId: input.project_location_id,
+              storageDeviceId: location.storageDeviceId,
               relativePath: file.relativePath,
               relativePathHash: file.relativePathHash,
               filename: file.filename,
@@ -365,7 +411,6 @@ router.post("/", async (req, res) => {
 
   res.status(201).json({
     message: "Media inventory import completed.",
-
     import: {
       id: result.id,
       source_scan_id: result.sourceScanId,
