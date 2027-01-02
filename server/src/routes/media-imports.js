@@ -4,6 +4,8 @@ import { z } from "zod";
 import { prisma } from "../config/prisma.js";
 import { canEdit } from "../middleware/auth.js";
 import { assert } from "../utils/errors.js";
+import { projectSchema } from "../utils/validation.js";
+import { saveRelations } from "../services/projects.js";
 
 const router = Router();
 const MAX_FILES_PER_IMPORT = 5000;
@@ -35,6 +37,20 @@ const requestSchema = z
   .strict();
 
 const importSchema = requestSchema.extend({
+  include_possible_duplicates: z.boolean().default(false),
+});
+
+const newProjectRequestSchema = z
+  .object({
+    storage_device_id: z.number().int().positive().max(2147483647),
+    device_relative_root_path: z.string().trim().min(1).max(500),
+    source_scan_id: z.uuid(),
+    project: z.unknown(),
+    files: z.array(scannedFileSchema).min(1).max(MAX_FILES_PER_IMPORT),
+  })
+  .strict();
+
+const newProjectImportSchema = newProjectRequestSchema.extend({
   include_possible_duplicates: z.boolean().default(false),
 });
 
@@ -167,12 +183,34 @@ async function getAuthorizedLocation(projectLocationId, user, rootPath) {
   return location;
 }
 
+async function getAvailableDevice(storageDeviceId) {
+  const device = await prisma.storageDevice.findUnique({
+    where: { id: storageDeviceId },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+    },
+  });
+
+  assert(device, 404, "Storage device not found.");
+
+  assert(
+    device.status === "active",
+    409,
+    "The selected storage device is not active.",
+  );
+
+  return device;
+}
+
 async function classifyFiles(client, storageDeviceId, files) {
   const pathHashes = files.map((file) => file.relativePathHash);
   const candidatePairs = new Map();
 
   for (const file of files) {
     const key = `${file.filename.toLocaleLowerCase("en-US")}\u0000${file.size}`;
+
     candidatePairs.set(key, {
       filename: file.filename,
       size: file.size,
@@ -209,7 +247,6 @@ async function classifyFiles(client, storageDeviceId, files) {
   });
 
   const byHash = new Map(existing.map((item) => [item.relativePathHash, item]));
-
   const byNameAndSize = new Map();
 
   for (const item of existing) {
@@ -272,9 +309,64 @@ function summarize(classified) {
   );
 }
 
+function formatClassifiedFiles(classified) {
+  return classified.map(({ file, status, matched_file }) => ({
+    relative_path: file.relativePath,
+    name: file.filename,
+    extension: file.extension,
+    category: file.category,
+    size: Number(file.size),
+    last_modified: file.fileModifiedAt?.toISOString() ?? null,
+    status,
+    matched_file,
+  }));
+}
+
+function formatCounts(counts) {
+  return {
+    new_files: counts.new,
+    existing_files: counts.existing,
+    possible_duplicates: counts.possible_duplicate,
+  };
+}
+
+async function previewNewProject(input) {
+  const rootPath = normalizeRelativePath(
+    input.device_relative_root_path,
+    "Device-relative root path",
+  );
+
+  const projectInput = projectSchema.parse({
+    ...input.project,
+    locations: [
+      {
+        storage_device_id: input.storage_device_id,
+        folder_path: rootPath,
+        copy_type: "primary",
+      },
+    ],
+  });
+
+  const device = await getAvailableDevice(input.storage_device_id);
+  const files = normalizeFiles(input.files, rootPath);
+
+  const classified = await classifyFiles(prisma, device.id, files);
+  const counts = summarize(classified);
+
+  return {
+    rootPath,
+    projectInput,
+    device,
+    files,
+    classified,
+    counts,
+  };
+}
+
 // Preview selected files against the entire registered storage device.
 router.post("/preview", async (req, res) => {
   const input = requestSchema.parse(req.body);
+
   const rootPath = normalizeRelativePath(
     input.device_relative_root_path,
     "Device-relative root path",
@@ -302,27 +394,15 @@ router.post("/preview", async (req, res) => {
     storage_device_id: location.storageDeviceId,
     device_relative_root_path: rootPath,
     total_files: files.length,
-    counts: {
-      new_files: counts.new,
-      existing_files: counts.existing,
-      possible_duplicates: counts.possible_duplicate,
-    },
-    files: classified.map(({ file, status, matched_file }) => ({
-      relative_path: file.relativePath,
-      name: file.filename,
-      extension: file.extension,
-      category: file.category,
-      size: Number(file.size),
-      last_modified: file.fileModifiedAt?.toISOString() ?? null,
-      status,
-      matched_file,
-    })),
+    counts: formatCounts(counts),
+    files: formatClassifiedFiles(classified),
   });
 });
 
-// Register approved scanner files.
+// Register approved scanner files in an existing project.
 router.post("/", async (req, res) => {
   const input = importSchema.parse(req.body);
+
   const rootPath = normalizeRelativePath(
     input.device_relative_root_path,
     "Device-relative root path",
@@ -384,7 +464,7 @@ router.post("/", async (req, res) => {
           })
         : { count: 0 };
 
-    const mediaImport = await tx.mediaImport.create({
+    return tx.mediaImport.create({
       data: {
         projectLocationId: input.project_location_id,
         userId: req.user.id,
@@ -405,8 +485,6 @@ router.post("/", async (req, res) => {
         createdAt: true,
       },
     });
-
-    return mediaImport;
   });
 
   res.status(201).json({
@@ -419,6 +497,192 @@ router.post("/", async (req, res) => {
       existing_files: result.existingFiles,
       possible_duplicates: result.possibleDuplicates,
       created_at: result.createdAt,
+    },
+  });
+});
+
+// Preview a new project and its selected scanner files.
+// This endpoint does not create or modify database records.
+router.post("/new-project/preview", async (req, res) => {
+  const input = newProjectRequestSchema.parse(req.body);
+
+  const preview = await previewNewProject(input);
+
+  res.json({
+    source_scan_id: input.source_scan_id,
+    storage_device_id: preview.device.id,
+    storage_device_name: preview.device.name,
+    device_relative_root_path: preview.rootPath,
+    project: {
+      client_name: preview.projectInput.client_name,
+      event_name: preview.projectInput.event_name,
+      event_type_id: preview.projectInput.event_type_id,
+      event_date: preview.projectInput.event_date,
+      description: preview.projectInput.description,
+      notes: preview.projectInput.notes,
+      tag_ids: preview.projectInput.tag_ids,
+    },
+    total_files: preview.files.length,
+    counts: formatCounts(preview.counts),
+    files: formatClassifiedFiles(preview.classified),
+  });
+});
+
+// Create a new project and register its selected media inventory atomically.
+router.post("/new-project", async (req, res) => {
+  const input = newProjectImportSchema.parse(req.body);
+
+  const rootPath = normalizeRelativePath(
+    input.device_relative_root_path,
+    "Device-relative root path",
+  );
+
+  const projectInput = projectSchema.parse({
+    ...input.project,
+    locations: [
+      {
+        storage_device_id: input.storage_device_id,
+        folder_path: rootPath,
+        copy_type: "primary",
+      },
+    ],
+  });
+
+  const device = await getAvailableDevice(input.storage_device_id);
+  const files = normalizeFiles(input.files, rootPath);
+
+  const result = await prisma.$transaction(async (tx) => {
+    // Recheck device status inside the transaction.
+    const currentDevice = await tx.storageDevice.findUnique({
+      where: { id: device.id },
+      select: {
+        id: true,
+        status: true,
+      },
+    });
+
+    assert(currentDevice, 404, "Storage device not found.");
+
+    assert(
+      currentDevice.status === "active",
+      409,
+      "The selected storage device is not active.",
+    );
+
+    // Create the project using the existing project service.
+    const project = await tx.project.create({
+      data: {
+        clientName: projectInput.client_name,
+        eventName: projectInput.event_name,
+        eventTypeId: projectInput.event_type_id,
+        eventDate: projectInput.event_date
+          ? new Date(`${projectInput.event_date}T00:00:00.000Z`)
+          : null,
+        description: projectInput.description,
+        notes: projectInput.notes,
+        createdBy: req.user.id,
+      },
+    });
+
+    // Create its primary storage location and project relationships.
+    await saveRelations(tx, project.id, projectInput);
+
+    const location = await tx.projectLocation.findFirst({
+      where: {
+        projectId: project.id,
+        copyType: "primary",
+      },
+      select: {
+        id: true,
+        storageDeviceId: true,
+        folderPath: true,
+      },
+    });
+
+    assert(location, 500, "Could not create the project storage location.");
+
+    // Check the entire physical device, including other projects.
+    const classified = await classifyFiles(tx, location.storageDeviceId, files);
+
+    const counts = summarize(classified);
+
+    const candidates = classified.filter(
+      (item) =>
+        item.status === "new" ||
+        (item.status === "possible_duplicate" &&
+          input.include_possible_duplicates),
+    );
+
+    const created =
+      candidates.length > 0
+        ? await tx.mediaFile.createMany({
+            data: candidates.map(({ file }) => ({
+              projectLocationId: location.id,
+              storageDeviceId: location.storageDeviceId,
+              relativePath: file.relativePath,
+              relativePathHash: file.relativePathHash,
+              filename: file.filename,
+              extension: file.extension,
+              category: file.category,
+              size: file.size,
+              fileModifiedAt: file.fileModifiedAt,
+            })),
+            skipDuplicates: true,
+          })
+        : { count: 0 };
+
+    const mediaImport = await tx.mediaImport.create({
+      data: {
+        projectLocationId: location.id,
+        userId: req.user.id,
+        sourceScanId: input.source_scan_id,
+        status: "completed",
+        totalFiles: files.length,
+        newFiles: created.count,
+        existingFiles: counts.existing,
+        possibleDuplicates: counts.possible_duplicate,
+      },
+      select: {
+        id: true,
+        sourceScanId: true,
+        totalFiles: true,
+        newFiles: true,
+        existingFiles: true,
+        possibleDuplicates: true,
+        createdAt: true,
+      },
+    });
+
+    return {
+      project,
+      location,
+      mediaImport,
+    };
+  });
+
+  res.status(201).json({
+    message: "Project and media inventory created successfully.",
+    project: {
+      id: result.project.id,
+      client_name: result.project.clientName,
+      event_name: result.project.eventName,
+      event_type_id: result.project.eventTypeId,
+      event_date: result.project.eventDate,
+    },
+    location: {
+      id: result.location.id,
+      storage_device_id: result.location.storageDeviceId,
+      folder_path: result.location.folderPath,
+      copy_type: "primary",
+    },
+    import: {
+      id: result.mediaImport.id,
+      source_scan_id: result.mediaImport.sourceScanId,
+      total_files: result.mediaImport.totalFiles,
+      new_files: result.mediaImport.newFiles,
+      existing_files: result.mediaImport.existingFiles,
+      possible_duplicates: result.mediaImport.possibleDuplicates,
+      created_at: result.mediaImport.createdAt,
     },
   });
 });
